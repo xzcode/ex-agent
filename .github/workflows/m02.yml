@@ -1,0 +1,18 @@
+name: M02 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m02/**'
+      - '.github/workflows/m02.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test the interactive lesson
+        run: cargo test --manifest-path lessons/m02/Cargo.toml
+      - name: Demonstrate two independent requests
+        run: printf 'First question\nSecond question\n/exit\n' | cargo run --manifest-path lessons/m02/Cargo.toml -- --demo --trace

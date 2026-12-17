@@ -2,19 +2,20 @@
 
 采用 Rust；不使用模型 SDK 或现成 Agent 框架。每课只增加当前需要的知识，保留独立可运行的 Cargo 项目。
 
-| 课程 | 内容 | 目标 |
-|---|---|---|
-| M01 | HTTP 模型请求 | 理解请求、响应、JSON |
-| M02 | CLI 聊天 | 输入输出与交互循环 |
-| M03 | 多轮对话 | Message、History、Context |
-| M04 | 系统提示词 | System Prompt 与指令 |
-| M05 | 流式响应 | SSE、异步处理、Token 统计 |
-| M06 | 第一个工具 | Function Calling、JSON Schema |
-| M07 | 工具注册 | Tool Registry 与参数校验 |
-| M08 | 工具执行与反馈 | Call ID、Tool Result |
-| M09 | Agent Loop | 自主循环与停止条件 |
-| M10 | 基础 Runtime | 状态、异常、重试与预算 |
+| 课程 | 内容 | 目标 | 学习状态 |
+|---|---|---|---|
+| M01 | HTTP 模型请求 | 理解请求、响应、JSON | 学员已确认 |
+| M02 | CLI 聊天 | 输入输出与交互循环 | 本课学习中 |
+| M03 | 多轮对话 | Message、History、Context | 未开始 |
+| M04 | 系统提示词 | System Prompt 与指令 | 未开始 |
+| M05 | 流式响应 | SSE、异步处理、Token 统计 | 未开始 |
+| M06 | 第一个工具 | Function Calling、JSON Schema | 未开始 |
+| M07 | 工具注册 | Tool Registry 与参数校验 | 未开始 |
+| M08 | 工具执行与反馈 | Call ID、Tool Result | 未开始 |
+| M09 | Agent Loop | 自主循环与停止条件 | 未开始 |
+| M10 | 基础 Runtime | 状态、异常、重试与预算 | 未开始 |
 
 每课：问题 → 原理 → 协议 → 最小实现 → 代码讲解 → 实际运行 → 实验 → 局限 → Git 保存 → 学员确认。
-M01 已提供学习代码；真实 API 实验与学习验收由学员完成。M02 尚未开始。
+M01 GitHub Actions 离线验证通过，学员已确认学习验收；真实 API 调用结果未获得独立验证。
+M02 引入交互循环，不发送聊天历史，不提前实现 M03。
 完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。

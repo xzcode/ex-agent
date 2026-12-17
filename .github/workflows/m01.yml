@@ -1,6 +1,9 @@
 name: M01 offline verification
 on:
   push:
+    paths:
+      - 'lessons/m01/**'
+      - '.github/workflows/m01.yml'
   workflow_dispatch:
 permissions:
   contents: read
