@@ -6,8 +6,8 @@
 |---|---|---|---|
 | M01 | HTTP 模型请求 | 理解请求、响应、JSON | 学员已确认 |
 | M02 | CLI 聊天 | 输入输出与交互循环 | 学员已确认 |
-| M03 | 多轮对话 | Message、History、Context | 本课学习中 |
-| M04 | 系统提示词 | System Prompt 与指令 | 未开始 |
+| M03 | 多轮对话 | Message、History、Context | 学员已确认 |
+| M04 | 系统提示词 | System Prompt 与指令 | 本课学习中 |
 | M05 | 流式响应 | SSE、异步处理、Token 统计 | 未开始 |
 | M06 | 第一个工具 | Function Calling、JSON Schema | 未开始 |
 | M07 | 工具注册 | Tool Registry 与参数校验 | 未开始 |
@@ -18,5 +18,6 @@
 每课：问题 → 原理 → 协议 → 最小实现 → 代码讲解 → 实际运行 → 实验 → 局限 → Git 保存 → 学员确认。
 M01 GitHub Actions 离线验证通过，学员已确认学习验收；真实 API 调用结果未获得独立验证。
 M02 GitHub Actions 离线验证通过，学员已确认学习验收。
-M03 引入进程内纯文本历史、失败回滚和 /reset；不提前实现系统提示词。
+M03 GitHub Actions 离线验证通过，学员已确认学习验收。
+M04 加入独立于历史的可配置 instructions，不提前实现流式响应或工具执行。
 完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。

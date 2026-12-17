@@ -1,0 +1,21 @@
+name: M04 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m04/**'
+      - '.github/workflows/m04.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test instruction handling
+        run: cargo test --manifest-path lessons/m04/Cargo.toml
+      - name: Demonstrate default and custom instructions
+        run: |
+          printf 'Explain Rust\n/reset\nExplain Rust\n/exit\n' | cargo run --manifest-path lessons/m04/Cargo.toml -- --demo --trace
+          printf 'Explain Rust\n/exit\n' | cargo run --manifest-path lessons/m04/Cargo.toml -- --demo --trace --prompt-file lessons/m04/prompts/english.txt
+          printf 'Explain Rust\n/exit\n' | cargo run --manifest-path lessons/m04/Cargo.toml -- --demo --trace --no-instructions

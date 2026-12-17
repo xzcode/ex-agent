@@ -2,26 +2,21 @@
 
 Learn how a coding agent works, from raw HTTP to an autonomous execution loop. Implemented in Rust without model SDKs or agent frameworks.
 
-## Current lesson: M03
+## Current lesson: M04
 
 - [M01 — Raw model HTTP](lessons/m01/README.md) (learning accepted)
 - [M02 — CLI chat](lessons/m02/README.md) (learning accepted)
-- [M03 — Conversation history / 中文学习笔记](lessons/m03/README.md)
-- [M03 source](lessons/m03/src/main.rs)
+- [M03 — Conversation history](lessons/m03/README.md) (learning accepted)
+- [M04 — System prompt / 中文学习笔记](lessons/m04/README.md)
+- [M04 source](lessons/m04/src/main.rs)
 - [First ten lessons](ROADMAP.md)
 
-Run the offline demonstration (after Cargo has downloaded dependencies):
-
 ```sh
-cargo run --manifest-path lessons/m03/Cargo.toml -- --demo --trace
+cargo run --manifest-path lessons/m04/Cargo.toml -- --demo --trace
 ```
 
-For real model requests, set OPENAI_API_KEY locally and optionally OPENAI_MODEL, then run:
+Set OPENAI_API_KEY locally and optionally OPENAI_MODEL for real requests; remove --demo to call the API. Use --prompt-file PATH to select a trusted local instruction file, or --no-instructions to omit the application instruction field. /reset clears conversation history, not instructions. /exit ends the program.
 
-```sh
-cargo run --manifest-path lessons/m03/Cargo.toml -- --trace
-```
+The demo only echoes text and prints request structure; it does not simulate instruction following. It makes no model requests. Never commit credentials or sensitive prompts.
 
-Type a question and press Enter. Use /reset to clear the in-memory history and /exit to leave. The demo echoes prompts locally and /fail simulates a failed request (demo only). It uses no API key and makes no model requests. Real requests may incur API charges. Never commit credentials.
-
-M03 replays text messages only, not the complete reasoning/tool protocol. The first ten lessons focus on learning; general-purpose engine design is deferred until after M10.
+The first ten lessons focus on learning; general-purpose engine design is deferred until after M10.
