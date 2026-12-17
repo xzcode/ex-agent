@@ -1,0 +1,18 @@
+name: M06 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m06/**'
+      - '.github/workflows/m06.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test tool calling
+        run: cargo test --manifest-path lessons/m06/Cargo.toml
+      - name: Demonstrate a real local calculation and rejected calls
+        run: printf 'First\n/tool\n/bad-tool\n/tool-interrupt\nNext\n/exit\n' | cargo run --manifest-path lessons/m06/Cargo.toml -- --demo --trace

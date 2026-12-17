@@ -8,8 +8,8 @@
 | M02 | CLI 聊天 | 输入输出与交互循环 | 学员已确认 |
 | M03 | 多轮对话 | Message、History、Context | 学员已确认 |
 | M04 | 系统提示词 | System Prompt 与指令 | 学员已确认 |
-| M05 | 流式响应 | SSE、异步处理、Token 统计 | 本课学习中 |
-| M06 | 第一个工具 | Function Calling、JSON Schema | 未开始 |
+| M05 | 流式响应 | SSE、异步处理、Token 统计 | 学员已确认 |
+| M06 | 第一个工具 | Function Calling、JSON Schema | 本课学习中 |
 | M07 | 工具注册 | Tool Registry 与参数校验 | 未开始 |
 | M08 | 工具执行与反馈 | Call ID、Tool Result | 未开始 |
 | M09 | Agent Loop | 自主循环与停止条件 | 未开始 |
@@ -20,5 +20,6 @@ M01 GitHub Actions 离线验证通过，学员已确认学习验收；真实 API
 M02 GitHub Actions 离线验证通过，学员已确认学习验收。
 M03 GitHub Actions 离线验证通过，学员已确认学习验收。
 M04 GitHub Actions 离线验证通过，学员已确认学习验收。
-M05 加入 Tokio、SSE 增量解析、终止事件判定及 usage；仍然不实现工具调用。
+M05 GitHub Actions 离线验证通过，学员已确认学习验收。
+M06 声明单个 add 工具、解析完成的函数调用、验证参数并在本地执行；不回传结果，不引入 Registry 或 Agent Loop。
 完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。
