@@ -1,0 +1,18 @@
+name: M05 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m05/**'
+      - '.github/workflows/m05.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test SSE, streaming state and CLI
+        run: cargo test --manifest-path lessons/m05/Cargo.toml
+      - name: Demonstrate successful and interrupted streams
+        run: printf '你好\n/fail\n/interrupt\nRust\n/reset\nNew question\n/exit\n' | cargo run --manifest-path lessons/m05/Cargo.toml -- --demo --trace
