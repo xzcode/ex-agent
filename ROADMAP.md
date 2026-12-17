@@ -9,8 +9,8 @@
 | M03 | 多轮对话 | Message、History、Context | 学员已确认 |
 | M04 | 系统提示词 | System Prompt 与指令 | 学员已确认 |
 | M05 | 流式响应 | SSE、异步处理、Token 统计 | 学员已确认 |
-| M06 | 第一个工具 | Function Calling、JSON Schema | 本课学习中 |
-| M07 | 工具注册 | Tool Registry 与参数校验 | 未开始 |
+| M06 | 第一个工具 | Function Calling、JSON Schema | 学员已确认 |
+| M07 | 工具注册 | Tool Registry 与参数校验 | 本课学习中 |
 | M08 | 工具执行与反馈 | Call ID、Tool Result | 未开始 |
 | M09 | Agent Loop | 自主循环与停止条件 | 未开始 |
 | M10 | 基础 Runtime | 状态、异常、重试与预算 | 未开始 |
@@ -21,5 +21,6 @@ M02 GitHub Actions 离线验证通过，学员已确认学习验收。
 M03 GitHub Actions 离线验证通过，学员已确认学习验收。
 M04 GitHub Actions 离线验证通过，学员已确认学习验收。
 M05 GitHub Actions 离线验证通过，学员已确认学习验收。
-M06 声明单个 add 工具、解析完成的函数调用、验证参数并在本地执行；不回传结果，不引入 Registry 或 Agent Loop。
+M06 GitHub Actions 离线验证通过，学员已确认学习验收。
+M07 使用 Trait、HashMap、Box<dyn Tool> 实现多工具注册、统一描述、受限 Schema 参数校验和动态分发；不回传结果，不引入自主循环。
 完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。

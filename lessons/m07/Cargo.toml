@@ -1,0 +1,10 @@
+[package]
+name = "ex-agent-m07"
+version = "0.7.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
