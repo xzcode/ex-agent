@@ -1,0 +1,15 @@
+name: M01 offline verification
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test the lesson
+        run: cargo test --manifest-path lessons/m01/Cargo.toml
+      - name: Run the offline demonstration
+        run: cargo run --manifest-path lessons/m01/Cargo.toml -- --demo

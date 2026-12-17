@@ -1,0 +1,18 @@
+{
+  "id": "resp_demo_not_real",
+  "object": "response",
+  "status": "completed",
+  "model": "gpt-6-luna",
+  "output": [
+    {"type": "reasoning", "id": "rs_demo", "summary": []},
+    {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {"type": "output_text", "text": "AI Agent 是可以利用模型和工具自主完成任务的程序。"},
+        {"type": "output_text", "text": "它不只是回答问题。"}
+      ]
+    }
+  ],
+  "usage": {"input_tokens": 20, "output_tokens": 32, "total_tokens": 52}
+}
