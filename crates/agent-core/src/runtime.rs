@@ -7,7 +7,7 @@ use crate::{
 use agent_protocol::*;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -336,6 +336,7 @@ pub struct Runtime {
     config: RuntimeConfig,
     environment_id: String,
     workspace: Option<String>,
+    host_data: BTreeMap<String, String>,
     active_tool_names: Option<Vec<String>>,
     history: Vec<ConversationItem>,
     seen_calls: HashSet<(ProviderKind, String, String, String)>,
@@ -375,6 +376,7 @@ impl Runtime {
             config,
             environment_id: "local-pure".into(),
             workspace: None,
+            host_data: BTreeMap::new(),
             active_tool_names: None,
             history: Vec::new(),
             seen_calls: HashSet::new(),
@@ -412,6 +414,27 @@ impl Runtime {
         self.limiter = Some(limiter);
         self
     }
+    /// Set host-owned data once, before storage or execution. A restored session
+    /// supplies its original values so references cannot silently change on resume.
+    pub fn with_host_data(mut self, data: BTreeMap<String, String>) -> Result<Self, ModelError> {
+        if self.store.is_some() || self.run_id != 0 || !self.history.is_empty() {
+            return Err(invalid(
+                "set host data before attaching storage or starting a run",
+            ));
+        }
+        if data.len() > 32
+            || data
+                .iter()
+                .any(|(key, value)| key.is_empty() || key.len() > 128 || value.len() > 1_048_576)
+        {
+            return Err(invalid("host data exceeds its entry or byte limits"));
+        }
+        self.host_data = data;
+        Ok(self)
+    }
+    pub fn host_data(&self) -> &BTreeMap<String, String> {
+        &self.host_data
+    }
     pub fn subscribe(&self) -> EventSubscription {
         self.hub.subscribe()
     }
@@ -432,6 +455,47 @@ impl Runtime {
     }
     pub fn last_report(&self) -> Option<&RunReport> {
         self.last_report.as_ref()
+    }
+    pub fn tool_journal(&self) -> &[ToolJournalEntry] {
+        &self.memory_journal
+    }
+    /// Inspect a pending exact action; only trusted host interaction can grant its approval.
+    pub fn pending_approval(&self) -> Result<Option<PendingToolAction>, ModelError> {
+        if self.storage_poisoned {
+            return Err(invalid("reopen_session_after_storage_failure"));
+        }
+        let Some(run) = &self.current_run else {
+            return Ok(None);
+        };
+        if run.phase != RunPhase::ExecutingTools {
+            return Ok(None);
+        }
+        let Some(call) = run.pending_calls.get(run.next_tool) else {
+            return Ok(None);
+        };
+        let key = format!("{}:{}:{}", run.ids.run_id, run.ids.step_id, call.id);
+        if self.memory_journal.iter().any(|entry| entry.key == key) {
+            return Ok(None);
+        }
+        let prepared = self
+            .executor
+            .prepare(call, &run.active_tools)
+            .map_err(|_| invalid("pending tool no longer matches its active snapshot"))?;
+        let execution = ExecutionContext {
+            ids: run.ids.clone(),
+            environment_id: self.environment_id.clone(),
+            workspace: self.workspace.clone(),
+        };
+        let authorization = self.policy.authorize(&prepared, &execution);
+        Ok(
+            (authorization.status == AuthorizationStatus::ApprovalRequired).then_some(
+                PendingToolAction {
+                    prepared,
+                    execution,
+                    authorization,
+                },
+            ),
+        )
     }
     pub fn active_tools(&self) -> Result<ActiveToolSet, ModelError> {
         self.executor.snapshot(self.active_tool_names.as_deref())
@@ -467,6 +531,7 @@ impl Runtime {
             }
             self.executor.snapshot(s.active_tool_names.as_deref())?;
             self.instructions = s.instructions;
+            self.host_data = s.host_data;
             self.history = s.history;
             self.active_tool_names = s.active_tool_names;
             self.seen_calls = s
@@ -657,6 +722,7 @@ impl Runtime {
             instructions: self.instructions.clone(),
             environment_id: self.environment_id.clone(),
             workspace: self.workspace.clone(),
+            host_data: self.host_data.clone(),
             active_tool_names: self.active_tool_names.clone(),
             history: self.history.clone(),
             seen_calls: self

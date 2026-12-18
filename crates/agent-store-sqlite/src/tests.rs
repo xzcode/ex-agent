@@ -44,6 +44,7 @@ fn ids() -> ExecutionIds {
 fn snapshot() -> SessionSnapshot {
     SessionSnapshot {
         schema_version: 1,
+        host_data: Default::default(),
         session_id: "session-a".into(),
         model: ModelRef {
             provider: ProviderKind::Mock,

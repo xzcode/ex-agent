@@ -1,6 +1,6 @@
-# EX Agent 引擎使用与实现说明（M11–M20）
+# EX Agent 引擎使用与实现说明（M11–M25）
 
-当前版本为 **0.20.0**。根目录包含十二个 Rust crate；M01–M10 仍是独立教学项目。M11–M20 的代码及离线工程验收已完成，真实厂商 API smoke 仍待独立验证。当前内置工具为 `add`、`multiply`、`uppercase`；文件、Shell、MCP 等能力按 [ENGINE_ROADMAP.md](ENGINE_ROADMAP.md) 后续实施。
+当前版本为 **0.25.0**。根目录包含十五个 Rust crate；M01–M10 仍是独立教学项目。M11–M25 已完成代码及离线工程验收，真实厂商 API smoke 仍待独立验证。Basic 模式保留三个纯工具；Coding/Office 增加受限工作区访问、隔离 Shell/PTY/Git、项目/Skill 资料及真实产物工具。MCP 通过同一 Registry 和 Runtime 接入。
 
 ## 1. 启动与离线演示
 
@@ -56,7 +56,7 @@ cargo run --locked -p agent-cli -- --db .ex-agent/sessions.sqlite --session stud
 | `RunPaused` | 保留同一 run/turn 和未完成 checkpoint |
 | `RunFinished` | 报告与终态已原子提交，再次 resume 不重新执行 |
 
-未知工具结果的检查先于工具预算，所以耗尽预算不能清掉未决状态。显式 `/abandon` 可以结束普通暂停及纯工具的未知任务；未知受限副作用仍拒绝放弃，需要未来执行后端提供可信的对账/解决流程。本阶段没有开放这类副作用工具。
+未知工具结果的检查先于工具预算，所以耗尽预算不能清掉未决状态。显式 `/abandon` 可以结束普通暂停及纯工具的未知任务；未知受限副作用仍拒绝放弃，需要未来执行后端提供可信的对账/解决流程。当前已开放实际文件、进程和 MCP 工具，但尚无通用外部对账接口；未知副作用仍需宿主检查实际结果，不可自动重跑。
 
 ### 两种历史
 
@@ -169,7 +169,38 @@ cargo run --locked -p agent-cli -- --check-environment
 cargo run --locked -p agent-cli -- --workspace /absolute/existing/project --check-environment
 ```
 
-环境检查在 Linux 上实际尝试固定的 namespace fixture，区分 unavailable、rejected、timed_out、succeeded。`--workspace` 只绑定 canonical 执行范围，不开放文件访问。路径穿越、symlink、网络 origin 等单独检查，但当前没有将动作放入可执行该边界的隔离后端，因此 `enforcement_available=false`，文件、进程、网络等受限动作全部拒绝。批准不能覆盖这个缺口。Native Rust callback 共享宿主权限，只能加载可信实现。
+环境检查现在通过 `LocalExecutor` 实际启动完整隔离后端，并报告 `sandbox.backend / available / detail`。该探测只证明本机后端可启动，不替具体 action 授权。Coding/Office 的文件访问使用 Linux openat2；进程需要 user/mount/network/IPC/PID namespaces、chroot 和 seccomp。不可用时明确拒绝，不直接执行宿主命令。Native Rust callback 仍是可信扩展。
+
+### Coding、Office 与审批
+
+```sh
+cargo run --locked -p agent-cli -- --config /private/host/agent.toml --connection openai \
+  --profile coding --workspace /absolute/project --db /private/state/sessions.sqlite --session coding-1
+# 改用 --profile office 可创建 Markdown 报告、CSV 数据。
+```
+
+宿主配置、SQLite 数据库和任务验收合同必须放在模型可写 workspace 之外。不要把整个主目录作为工作区。数据库目录依旧要求私有权限；本版本 CLI 会在启动工具前拒绝 workspace 内的这些 host 文件。
+
+新会话加载根 AGENTS.md；`--reference relative/path`、`--skill ID` 和 `--skill-manifest .agents/skills.toml` 显式选择其他引用。`/profile` 或 `--profile-info` 可查看来源与 hash。项目文件只影响给模型的参考内容，不能增加权限。ProfilePlan 存入不可变 host_data，重启仍使用原内容；变更资料、Profile、工具链 scope 时应新开会话。
+
+`/pending` 显示具体 tool、参数、workspace、requirements 和 fingerprint。`/approve FINGERPRINT` 只批准该动作并继续；没有“模型自行同意”或默认全部批准。无 DB 时必须在同一交互进程中审批。持久化任务退出后可以执行：
+
+```sh
+cargo run --locked -p agent-cli -- --config /private/host/agent.toml \
+  --db /private/state/sessions.sqlite --resume coding-1 --approve-pending REVIEWED_FINGERPRINT
+```
+
+Profile 配置、Skill 选择、只读运行时根及所选 MCP 服务名可从原会话恢复。MCP endpoint 定义仍来自原 host config。不同执行配置在连接服务器之前拒绝。内存批准不跨进程继承，每次仍须显示并提交当前 exact fingerprint。`/activate` 替换完整活动工具集合，不能启用当前 host Profile 范围外的工具。
+
+### MCP 与独立任务验收
+
+配置 MCP 不会自动连接；`--mcp SERVER` 明确选择服务器。连接后通过 `/discover mcp_` 查目录，再 `/activate NAME...` 显式启用。工具仍需审批；本地 stdio server 的启动本身是宿主对所选配置的授权动作。协议固定为 MCP 2025-11-25 的 stdio / POST Streamable HTTP 子集，详细限制见 [mcp.md](mcp.md)。
+
+`--verify /private/contracts/task.json` 在执行前读取并冻结验收合同，完成后检查真实文件和当前 run 的命令证据。`/verify PATH` 是宿主主动触发的一次重新检查。合同支持文件 SHA-256、文本、Markdown 格式、CSV 列名/行数/整数列总和，以及 exact shell/git 参数、退出码与 stdout 条件；只读取真实产物，不凭模型最终回答判定。
+
+退出码：0 表示 run Completed 且所要求的验收通过；1 为配置或宿主错误；2 为暂停/停止/失败；3 为 run Completed 但任务验收失败。`VerificationReport` 与 `RunReport` 独立展示其判断，当前验收报告输出到 CLI，不冒充新的持久化 Runtime 事件。
+
+文件/进程 API 详见 [local-execution.md](local-execution.md)，Profile、Skill manifest、Office 工具和合同示例见 [profiles.md](profiles.md)。Office 当前真实格式为 Markdown/CSV，不是 DOCX/XLSX/PPTX。
 
 ## 7. 代码阅读顺序与验证
 
@@ -179,7 +210,10 @@ cargo run --locked -p agent-cli -- --workspace /absolute/existing/project --chec
 | `agent-core` | Runtime、Store/Provider/Executor/Policy 端口、context、events、并发准入 |
 | `agent-store-sqlite` | SQLite 原子 checkpoint、事件/journal、租约与 CAS |
 | `agent-tools` | 动态 Registry、离线 Schema、异步 native 工具 |
-| `agent-policy` | 精确审批、workspace/network 规则、实际隔离探测 |
+| `agent-policy` | 精确审批、workspace/network 规则、enforcing boundary 绑定 |
+| `agent-executor-local` | Linux dirfd 文件操作及真正隔离的进程/PTY/Git |
+| `agent-mcp` | 原生 MCP stdio/HTTP、发现、schema/结果转换和连接生命周期 |
+| `agent-profiles` | Coding/Office 配置、项目/Skill 资料、实际办公产物和独立验收 |
 | `agent-provider-mock` | 不使用外部模型的场景与执行控制验收 |
 | `agent-provider-http` 和四个适配器 | 原始 HTTP/SSE、厂商请求与响应、scoped replay |
 | `agent-cli` | 配置、延迟凭据加载、会话查询、用户输入与事件输出 |
@@ -192,4 +226,4 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-CI 使用同一套验证，加跨进程数据库演示和环境探测。测试包含真实 SQLite、真实子进程 kill/reopen 与本机 HTTP/SSE fixture，不调用厂商 API。详细证据见 [M16-M20-ACCEPTANCE.md](M16-M20-ACCEPTANCE.md)。后续 M21 先实现真正受限的文件访问与 patch/diff，再接 M22 Shell。
+CI 使用同一套验证，加跨进程数据库演示和环境探测。测试包含真实 SQLite、真实子进程 kill/reopen 与本机 HTTP/SSE fixture，不调用厂商 API。详细证据见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)。下一阶段 M26 扩展 Local/Remote Worker 和执行环境；本批不宣称真实模型质量、跨平台隔离或完整办公格式兼容。

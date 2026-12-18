@@ -1,8 +1,8 @@
-# EX Agent 通用执行引擎架构 v0.3
+# EX Agent 通用执行引擎架构 v0.4
 
-状态：M11–M20 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。设计基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33，规划提交 db30d8f。本文同时包含长期目标，不能把 M21–M30 的设计当作已实现功能。
+状态：M11–M25 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。本文同时包含 M26–M30 的长期目标，须与已实现范围区别阅读。
 
-当前落地：十二个 crate，包括原有 protocol/core/mock/tools/CLI、共享 HTTP/SSE、四个厂商适配器，以及新增 `agent-store-sqlite` 与 `agent-policy`。Core 端口承载持久化、异步执行、上下文规划、事件订阅与并发准入，具体数据库、文件系统检查、凭据和 UI 留在 adapter。受限文件/Shell 执行器尚未开放；隔离探测成功也不会自动授权。完整使用及限制见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，证据见 [M16-M20-ACCEPTANCE.md](M16-M20-ACCEPTANCE.md)。
+当前落地十五个 crate：protocol/core、mock、tools、CLI、共享 HTTP/SSE、四个模型适配器、SQLite、policy，以及本批新增的 `agent-executor-local`、`agent-mcp`、`agent-profiles`。Core 只依赖端口；文件系统、子进程、网络、凭据、具体 Profile 和 UI 留在适配器。Coding 与 Office 已复用同一 Runtime。使用见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，实际验收及边界见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)。
 
 ## 1. 产品定位
 
@@ -150,3 +150,15 @@ M25 用至少两种 Profile 验证同一个 Core，不复制 Loop。SDK/API 和 
 6. **上下文估算不冒充账单。** 基于 UTF-8 序列化字节的保守估算包含 replay 与工具定义；窗口不足时按完整用户回合做带来源的确定性摘录。无法保留用户原文和错误反馈则停止。provider 报告用量、部分已报告用量与未知请求分开统计。
 
 存储 schema 当前为 v1；Runtime event 为 v2，包含 Session/Run/Turn/Step/Attempt 和会话内单调 sequence。API 尚处于 0.x 演进期，异步工具端口和显式返回 Result 的 reset 属于本批接口调整。历史教学代码保持独立。
+
+
+## 11. M21–M25 已落实的架构决定
+
+1. **权限与执行能力同时成立。** `ExecutionBoundary` 由可信宿主安装，绑定完整注册 descriptor、workspace 和确切能力要求。路径预检、工具声明或旧 namespace 探测都不能代替实际执行后端。所有写入、进程和 MCP 调用另需 exact action 审批。
+2. **真实执行分两类后端。** 文件采用 pinned dirfd + Linux openat2 解析、原子替换和 expected SHA-256；进程采用私有 user/mount/network/IPC/PID namespaces、chroot、readonly runtime、能力移除和 seccomp。外层 future Drop、取消与宿主退出均需终止实际进程树。没有无隔离 fallback。
+3. **MCP 仅适配工具协议。** stdio 服务在同一本地沙箱内运行；HTTP 只连接宿主明确配置的 endpoint。服务端 metadata、schema、annotations 和结果都是不可信数据。导入目录不自动激活；凭据及 metadata 变化会使原快照失效。MCP 2025-11-25 子集和缺口明确列出。
+4. **Profile 不复制执行循环。** Coding、Office 配置宿主角色说明、活动工具和引用数据。AGENTS/Skill 原文只进入引用上下文。会话在私有 SQLite 中冻结 ProfilePlan，重启不重新加载被模型修改的参考内容。Core 对 `host_data` 只做存储，不理解角色或技能语义。
+5. **验收独立于最终回答。** 宿主 TaskContract 在运行前加载；验收器重新读取产物并核对当前 run 已授权执行 journal。CLI 配置、数据库和合同在 workspace 外，防止模型通过改动自身审批或验收依据取得“成功”。
+6. **保留恢复限制。** 已完成工具结果可回放，未知副作用不自动重跑。真实副作用后端没有改变 M16 的 unknown 规则；通用外部 reconciliation、远程 worker 和调度仍需后续里程碑。
+
+存储 schema 保持 v1，新增带默认空值的不可变 `host_data` 字段；旧 v1 会话能读取。Runtime event 仍为 v2。支持平台是当前 Linux 后端，跨平台实现及正式分发留待 M30。

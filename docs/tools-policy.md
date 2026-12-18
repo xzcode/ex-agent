@@ -1,6 +1,8 @@
-# M19–M20：动态工具与执行授权
+# 动态工具与执行授权（M19–M25）
 
-本阶段在不引入文件、Shell 或网络工具的前提下，实现工具注册、发现、请求快照、异步执行、参数校验与权限边界。默认目录仍只有 `add`、`multiply`、`uppercase` 三个纯工具。`NativeTool` 是可信 Rust 宿主扩展点；它不是运行不可信代码的沙箱。
+M19–M20 建立注册、发现、快照、Schema 与权限端口；M21–M25 增加绑定到真实执行器的 `ExecutionBoundary`。Basic 默认目录仍只有 `add`、`multiply`、`uppercase`，Coding/Office 和显式 MCP 接入通过相同执行链。`NativeTool` 是可信 Rust 宿主扩展点，不能加载任意不可信回调。
+
+本文 M20 隔离探测章节保留其历史语义；当前 CLI 的实际 local backend 与支持条件见 [local-execution.md](local-execution.md)，MCP 边界见 [mcp.md](mcp.md)。
 
 ## M19：候选目录、活动集合与注册修订
 
@@ -121,3 +123,12 @@ JSON Schema 规范允许把未识别关键词当注释。本项目采取更严�
 cargo test -p agent-tools -p agent-policy
 cargo test -p agent-provider-mock --test runtime_controls
 ```
+
+
+## M21–M25：将 policy 绑定到实际执行器
+
+`WorkspacePolicy::with_boundary(Arc<dyn ExecutionBoundary>)` 由宿主安装真实适配器。每项受限 action 需要有一个 boundary 证明它能实施全部 requirements；没有精确绑定的后端仍然 Denied。文件工具只在 pinned workspace 内执行；Shell/PTY/Git 需要完整沙箱实际 probe 成功。policy 本身不执行 shell 或 HTTP。
+
+策略标识更新为 workspace-policy/v2。所有 `SideEffect` 必须有 matching exact approval，进程能力也必须声明为 SideEffect，包括 git_status/git_diff。MCP 必须声明 `Mcp { server_id, configuration_digest, tool_name }`，HTTP 另含精确 Network endpoint；不根据 readOnlyHint 降级其权限。
+
+CLI `/pending` 和 `--approve-pending` 展示/校验精确动作，不从模型文字提取批准。Profile 活动工具是宿主选择的上限，Skills 和 MCP 发现不能自行启用。ReadOnly 文件工具仍需真实 workspace boundary，但无需逐项写入审批。prepare、policy、journal、dispatch 重查及 Unknown 的顺序不变。

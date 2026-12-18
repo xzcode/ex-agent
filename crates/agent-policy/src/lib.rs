@@ -1,9 +1,9 @@
 //! Host-controlled authorization for exact prepared actions.
 //!
 //! Tool descriptions, model prompts and tool output are untrusted text and never
-//! become authority. M20 permits pure tools only: every external capability is
-//! denied until a backend can enforce its workspace/network/process scope.
-use agent_core::PermissionPolicy;
+//! become authority. External capabilities require a registered enforcing backend;
+//! all side effects additionally require approval of the exact prepared action.
+use agent_core::{ExecutionBoundary, PermissionPolicy};
 use agent_protocol::{
     AccessRequest, AuthorizationRecord, AuthorizationStatus, ExecutionContext, PreparedToolCall,
     ToolEffect,
@@ -63,10 +63,11 @@ pub struct WorkspacePolicy {
     network_origins: BTreeSet<NetworkOrigin>,
     approval_tools: BTreeSet<String>,
     approvals: Arc<ApprovalStore>,
+    boundaries: Vec<Arc<dyn ExecutionBoundary>>,
 }
 impl WorkspacePolicy {
-    /// Pure tools may execute in this exact environment. File, process and
-    /// network operations remain disabled regardless of approval state.
+    /// Pure tools may execute in this exact environment. External capabilities
+    /// remain disabled until a matching enforcing boundary is registered.
     pub fn pure_only(environment_id: impl Into<String>) -> Self {
         Self {
             environment_id: environment_id.into(),
@@ -74,6 +75,7 @@ impl WorkspacePolicy {
             network_origins: BTreeSet::new(),
             approval_tools: BTreeSet::new(),
             approvals: Arc::new(ApprovalStore::new()),
+            boundaries: Vec::new(),
         }
     }
     pub fn new(
@@ -88,6 +90,12 @@ impl WorkspacePolicy {
             workspace: Some(WorkspaceBoundary::new(workspace_root)?),
             ..Self::pure_only(environment_id)
         })
+    }
+    /// Register an actual enforcing adapter selected by the trusted host.
+    /// Each adapter must bind its registered descriptors and reject unrelated actions.
+    pub fn with_boundary(mut self, boundary: Arc<dyn ExecutionBoundary>) -> Self {
+        self.boundaries.push(boundary);
+        self
     }
     pub fn with_approval_store(mut self, approvals: Arc<ApprovalStore>) -> Self {
         self.approvals = approvals;
@@ -127,7 +135,7 @@ impl WorkspacePolicy {
         let decision =
             |status, reason: &str, approval: Option<&ApprovalGrant>| AuthorizationRecord {
                 status,
-                policy_id: "workspace-policy/v1".into(),
+                policy_id: "workspace-policy/v2".into(),
                 action_fingerprint: action.fingerprint(context),
                 environment_id: context.environment_id.clone(),
                 approval_id: approval.map(|grant| grant.id().into()),
@@ -209,19 +217,42 @@ impl WorkspacePolicy {
                         Ok(())
                     }
                 }
+                AccessRequest::Mcp {
+                    server_id,
+                    configuration_digest,
+                    tool_name,
+                } => {
+                    if action.descriptor.effect != ToolEffect::SideEffect
+                        || server_id.is_empty()
+                        || tool_name.is_empty()
+                        || configuration_digest.len() != 64
+                        || !configuration_digest.bytes().all(|b| b.is_ascii_hexdigit())
+                    {
+                        Err("MCP access requires an exact configured server and side-effect authorization".into())
+                    } else {
+                        Ok(())
+                    }
+                }
             };
             if let Err(reason) = check {
                 return decision(AuthorizationStatus::Denied, &reason, None);
             }
         }
-        if action.descriptor.effect != ToolEffect::Pure {
-            // Probe results report a real OS attempt. They never stand in for a
-            // backend that actually applies this prepared action's scope.
-            let report = self.isolation_report();
-            debug_assert!(!report.enforcement_available());
-            return decision(AuthorizationStatus::Denied, report.reason(), None);
+        if action.descriptor.effect != ToolEffect::Pure
+            && !self
+                .boundaries
+                .iter()
+                .any(|boundary| boundary.check(action, context).is_ok())
+        {
+            return decision(
+                AuthorizationStatus::Denied,
+                "no enforcing isolation backend is bound to this exact action",
+                None,
+            );
         }
-        if self.approval_tools.contains(&action.call.name) {
+        if action.descriptor.effect == ToolEffect::SideEffect
+            || self.approval_tools.contains(&action.call.name)
+        {
             return match self.approvals.matching(action, context, now_ms) {
                 Ok(Some(grant)) => decision(
                     AuthorizationStatus::Allowed,
@@ -242,7 +273,7 @@ impl WorkspacePolicy {
         }
         decision(
             AuthorizationStatus::Allowed,
-            "pure action permitted in the configured environment",
+            "action permitted by the configured environment and execution boundary",
             None,
         )
     }

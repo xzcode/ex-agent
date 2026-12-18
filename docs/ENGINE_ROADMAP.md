@@ -1,6 +1,6 @@
 # 通用 Agent 执行引擎实施路线（M11–M30）
 
-状态：M11–M20 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M21–M30 保持规划状态。各阶段不以计划表视为完成；根据真实使用反馈调整，不预设发布时间。详见 [M16-M20-ACCEPTANCE.md](M16-M20-ACCEPTANCE.md)；[M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md) 为上一批历史记录。
+状态：M11–M25 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M26–M30 保持规划状态。各阶段根据实际代码、测试和功能结果验收，不预设发布时间。当前证据见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)；M11–M15、M16–M20 验收记录作为历史保留。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
@@ -24,7 +24,7 @@
 
 本阶段采用真实 SQLite 与子进程 kill/reopen 验证恢复，模型仍使用 fixture；两种证据独立记录。M20 完成 permission policy、审批、workspace/network 边界与实际 namespace 探测，并在缺少执行后端时拒绝所有受限动作。它不代表文件/Shell 沙箱已经实现。详见 [storage](storage.md)、[context](context.md)、[tools-policy](tools-policy.md)。
 
-## E3：可用 Agent 能力（M21–M25）
+## E3：可用 Agent 能力（M21–M25，代码及离线验收完成）
 
 | 里程碑 | 实现范围 | 验收门槛 |
 |---|---|---|
@@ -33,6 +33,8 @@
 | M23 | MCP Client（本地 stdio、远程受支持传输）、工具发现和结果转换 | MCP 工具通过同一 Registry 执行；认证及权限隔离，连接异常可处理；不自动信任外部描述 |
 | M24 | Agent Profiles、项目指令、Skills 加载与信任边界 | 不改 Runtime 切换角色/工具/策略；文件/技能内容不能绕过授权 |
 | M25 | Coding、Office 等至少两个独立 Profile，最小办公产物工具，任务验证机制 | 同一引擎执行真实工作区编程任务及文档/数据产物任务；有可验证结果；不复制 Agent Loop |
+
+本批新增三个实际实现的 crate：`agent-executor-local`、`agent-mcp`、`agent-profiles`。真实 Coding 验收执行 C 编译失败→修复→重编译成功；Office 验收生成 Markdown/CSV 并独立解析验证。模型决定仍由 fixture 提供，文件、进程、MCP transport、审批及恢复均实际执行。支持边界为 Linux 本地后端、MCP 2025-11-25 的明确子集和最小办公格式；不据此声明跨平台或全协议兼容。
 
 ## E4：服务化、调度与发布（M26–M30）
 

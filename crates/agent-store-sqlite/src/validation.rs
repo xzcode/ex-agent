@@ -22,6 +22,14 @@ pub(crate) fn snapshot(value: &SessionSnapshot) -> Result<(), StoreError> {
     integer(value.run_counter)?;
     integer(value.turn_counter)?;
     integer(value.event_sequence)?;
+    if value.host_data.len() > 32
+        || value
+            .host_data
+            .iter()
+            .any(|(key, data)| key.is_empty() || key.len() > 128 || data.len() > 1_048_576)
+    {
+        return Err(conflict("host data exceeds its entry or byte limits"));
+    }
     if let Some(names) = &value.active_tool_names {
         let mut seen = HashSet::new();
         if names
@@ -119,6 +127,7 @@ pub(crate) fn transition(
         if previous.session_id != current.session_id
             || previous.environment_id != current.environment_id
             || previous.workspace != current.workspace
+            || previous.host_data != current.host_data
         {
             return Err(conflict("persisted session execution scope is immutable"));
         }

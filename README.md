@@ -2,7 +2,7 @@
 
 A Rust-native, general-purpose Agent Harness, developed from first principles.
 
-**Status:** M11–M20 are implemented in a 12-crate Rust workspace. The engine combines four raw HTTP/SSE model adapters with durable SQLite sessions, crash recovery, request-context planning, cancellable asynchronous tools, dynamic tool selection and host-controlled permissions. Only pure tools are enabled; file/Shell executors are the next milestones. External model API smoke tests remain pending. M01–M10 remain standalone and unchanged.
+**Status:** M11–M25 are implemented in a 15-crate Rust workspace. The engine now includes confined workspace edits, Linux-isolated Shell/PTY/Git, a native MCP client, frozen project/Skill references, and Coding/Office profiles sharing one Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. External model API smoke tests remain pending. M01–M10 remain standalone and unchanged.
 
 ## Run the engine
 
@@ -51,10 +51,33 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The engine has no model SDK or external Agent framework. Its built-in tools are `add`, `multiply` and `uppercase`. Trusted Rust extensions use an asynchronous registry, offline nested JSON Schema validation, active-tool snapshots and exact-action authorization. OS isolation probing does not grant execution authority: restricted operations fail closed because this version has no enforcing file/process/network executor. Shell, MCP, workers and EX Pilot integration remain later milestones. Completion means the model ended the turn, not that a separate business acceptance test passed.
+The engine uses raw HTTP/SSE adapters and no model SDK, MCP SDK or external Agent framework. Basic mode exposes `add`, `multiply` and `uppercase`. Coding and Office profiles add real workspace tools through the same Registry and Runtime. Native Rust extensions remain trusted host code. Files/processes require the enforcing local adapter; all file changes, processes and MCP calls require exact approval. Profile files and server descriptions cannot grant that approval.
+
+Local file execution currently requires Linux `openat2`; process execution additionally requires user/mount/network/IPC/PID namespaces, chroot and seccomp. There is no unrestricted fallback. MCP is explicitly pinned to the supported `2025-11-25` subset: stdio and POST Streamable HTTP, not all transports or extensions. Office artifacts are actual Markdown and CSV. Worker, child-agent, SDK/API and EX Pilot integration remain M26–M30.
+
+## Work with Coding or Office
+
+Keep host configuration, the audit database and acceptance contracts outside the model-writable project. Select a real configured model connection for actual model-driven work; the default mock remains a deterministic pure-tool teaching fixture.
+
+```sh
+cargo run --locked -p agent-cli -- --workspace /absolute/project --check-environment
+cargo run --locked -p agent-cli -- --profile coding --workspace /absolute/project --profile-info
+cargo run --locked -p agent-cli -- --config /private/host/agent.toml --connection openai \
+  --profile coding --workspace /absolute/project --db /private/state/agent.sqlite --session coding-1
+```
+
+In the CLI, `/pending` shows a concrete tool action, arguments, scope and fingerprint. `/approve FINGERPRINT` authorizes that one action and resumes. After restarting, use the same host configuration with `--db ... --resume coding-1 --approve-pending FINGERPRINT`. A changed action does not reuse the approval. Without persistent storage, keep the interactive process open to approve a paused action.
+
+Use `--profile office` for `office_write_report` and `office_write_csv`. Explicit `--skill ID`, `--skill-manifest PATH` and `--reference PATH` load bounded workspace reference data. Their original contents are frozen for the session; a new session loads changed files. `/profile` shows the plan and source hashes.
+
+`--mcp SERVER` selects a configured server for connection and discovery. `/discover mcp_` lists imported candidates; `/activate NAME...` replaces the complete active tool set. Connection/startup is a trusted host action, and each imported tool call still requires exact approval. The MCP server cannot activate itself.
+
+`--verify /private/contracts/task.json` freezes a host-provided contract before execution and independently checks real artifacts and the current run's process journal. `/verify PATH` performs an explicit later check. Exit codes are 0 for completion with any requested verification passed, 1 for configuration/host errors, 2 for paused or unsuccessful runs, and 3 when completion fails task verification. Model completion alone is not task acceptance.
 
 - [Engine guide and configuration (中文)](docs/ENGINE_GUIDE.md)
-- [M16–M20 acceptance evidence and limits (中文)](docs/M16-M20-ACCEPTANCE.md)
+- [M21–M25 acceptance evidence and limits (中文)](docs/M21-M25-ACCEPTANCE.md)
+- [Local execution](docs/local-execution.md), [MCP](docs/mcp.md), [Profiles and artifact verification](docs/profiles.md)
+- [M16–M20 historical acceptance evidence (中文)](docs/M16-M20-ACCEPTANCE.md)
 - [Storage and recovery](docs/storage.md), [context and events](docs/context.md), [tools and permissions](docs/tools-policy.md)
 - [M11–M15 historical acceptance evidence (中文)](docs/M11-M15-ACCEPTANCE.md)
 - Provider contracts: [OpenAI Responses](docs/provider-openai.md), [Claude](docs/provider-anthropic.md), [Chat Completions](docs/provider-chat.md), [Gemini](docs/provider-gemini.md)
@@ -88,4 +111,4 @@ Try /chain, /recover, /retry-after-tool, /retry-exhausted, /quota, /loop, /missi
 
 Set OPENAI_API_KEY locally and optionally OPENAI_MODEL for live requests; omit --demo. Live integration has not been independently verified. Never commit credentials or publish sensitive traces.
 
-The engine separates vendor protocols, runtime policy, pure tool execution and CLI presentation. Future coding and office profiles will share this core. Historical lessons remain unchanged.
+The engine separates vendor protocols, runtime policy, enforcing execution adapters and CLI presentation. Coding and Office already share this core. Historical lessons remain unchanged.

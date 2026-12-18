@@ -1,5 +1,7 @@
 # Copy to a private file and set real model IDs from your provider account.
 # Credentials belong in environment variables, never in this file.
+# Coding/Office: keep this host file OUTSIDE the selected writable workspace.
+# readonly_runtime_paths = ["/opt/trusted-toolchain"] # optional readonly sandbox mounts
 default_connection = "mock"
 instructions = "Use available tools when needed. Explain failures accurately."
 
@@ -73,3 +75,32 @@ api_key_env = "GEMINI_API_KEY"
 # [connections.local.http]
 # base_url = "http://127.0.0.1:1234/v1/"
 # allow_insecure_localhost = true
+
+
+# Profile selection is host configuration. --profile coding/office also selects one.
+# [profile]
+# kind = "coding"
+# project_instructions = true
+# reference_paths = ["docs/requirements.md"]
+# skill_manifest = ".agents/skills.toml"
+# skills = ["review"]
+# active_tools = ["file_read", "file_list", "file_search", "file_write", "file_patch", "file_diff", "shell_run", "git_status", "git_diff"]
+
+# Only --mcp inventory connects this server; discovery does not activate its tools.
+# [mcp_servers.inventory]
+# server_id = "inventory"
+# [mcp_servers.inventory.transport]
+# type = "http"
+# url = "https://inventory.example.invalid/mcp"
+# bearer_token_env = "INVENTORY_MCP_TOKEN"
+# allow_insecure_loopback = false
+
+# Starting stdio is an explicit host authorization of this server configuration.
+# The process runs inside the same real local sandbox; no ambient env is inherited.
+# [mcp_servers.local_tools]
+# server_id = "local_tools"
+# [mcp_servers.local_tools.transport]
+# type = "stdio"
+# program = "/usr/bin/python3"
+# args = ["-u", "/workspace/server.py"]
+# env_vars = []

@@ -42,10 +42,24 @@ impl ActiveToolSet {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AccessRequest {
-    ReadPath { path: String },
-    WritePath { path: String },
-    Network { url: String },
-    Process { program: String, args: Vec<String> },
+    ReadPath {
+        path: String,
+    },
+    WritePath {
+        path: String,
+    },
+    Network {
+        url: String,
+    },
+    Process {
+        program: String,
+        args: Vec<String>,
+    },
+    Mcp {
+        server_id: String,
+        configuration_digest: String,
+        tool_name: String,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PreparedToolCall {
@@ -133,4 +147,12 @@ impl ToolOutcome {
             result: ToolResult::failure(call, message),
         }
     }
+}
+
+/// The exact action currently awaiting trusted host review. Text inside arguments is not authority.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PendingToolAction {
+    pub prepared: PreparedToolCall,
+    pub execution: ExecutionContext,
+    pub authorization: AuthorizationRecord,
 }

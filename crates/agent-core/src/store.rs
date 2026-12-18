@@ -80,6 +80,9 @@ pub struct SessionSnapshot {
     pub instructions: Option<String>,
     pub environment_id: String,
     pub workspace: Option<String>,
+    /// Opaque, immutable host configuration. Never interpreted as model authority.
+    #[serde(default)]
+    pub host_data: std::collections::BTreeMap<String, String>,
     pub active_tool_names: Option<Vec<String>>,
     pub history: Vec<ConversationItem>,
     pub seen_calls: Vec<SeenCall>,

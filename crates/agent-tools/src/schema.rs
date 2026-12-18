@@ -5,9 +5,9 @@ use serde::{
 };
 use serde_json::{Map, Number, Value};
 
-pub(crate) struct SchemaValidator(jsonschema::Validator);
+pub struct SchemaValidator(jsonschema::Validator);
 impl SchemaValidator {
-    pub(crate) fn compile(schema: &Value) -> Result<Self, String> {
+    pub fn compile(schema: &Value) -> Result<Self, String> {
         if schema.get("type").and_then(Value::as_str) != Some("object") {
             return Err("tool input schema must explicitly describe an object".into());
         }
@@ -21,7 +21,7 @@ impl SchemaValidator {
             .map(Self)
             .map_err(|_| "invalid or unsupported JSON Schema 2020-12 definition".into())
     }
-    pub(crate) fn validate(&self, arguments: &Value) -> Result<(), String> {
+    pub fn validate(&self, arguments: &Value) -> Result<(), String> {
         self.0.validate(arguments).map_err(|error| {
             format!(
                 "tool arguments do not match schema at {}",

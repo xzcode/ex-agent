@@ -74,3 +74,12 @@ cargo test -p agent-store-sqlite
 - [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
 - [SQLite WAL](https://www.sqlite.org/wal.html)
 - [SQLite PRAGMA synchronous / user_version](https://www.sqlite.org/pragma.html)
+
+
+## M24–M25 的宿主配置冻结
+
+schema v1 新增 `host_data: BTreeMap<String, String>`，带 serde 默认空值，因此旧 v1 checkpoint 可继续读取。新 Runtime 可在 attach_store / run 之前设置；恢复时以原 checkpoint 为准。SQLite 验证这些字段在会话生命周期内不可增删改，并校验数量和字节上限。
+
+CLI 在这里保存 ProfilePlan 原始引用、ProfileConfig、运行时根与 MCP 选择名。Core 不解析它们，也不据此授予权限。技能或 AGENTS 文件在执行期间被改写后，重启仍使用冻结内容；新会话才加载新文件。现有旧会话不会被悄悄升级成另一个 Profile。
+
+启用工作区能力的 CLI 将 host config、SQLite 和自动验收合同放在 workspace 外，并在启动工具前检查 canonical 路径。不能让被审计的模型修改它自己的审计数据库。嵌入宿主需要自行维持同样的物理写入隔离；数据库文件权限不能代替它。

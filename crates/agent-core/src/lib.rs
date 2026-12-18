@@ -43,6 +43,11 @@ pub trait ToolExecutor: Send + Sync {
     }
 }
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = ToolOutcome> + Send + 'a>>;
+/// Trusted host executor boundary. Implementations must bind the exact registered
+/// descriptor and enforce every requested capability at execution, not just probe availability.
+pub trait ExecutionBoundary: Send + Sync {
+    fn check(&self, action: &PreparedToolCall, context: &ExecutionContext) -> Result<(), String>;
+}
 pub trait PermissionPolicy: Send + Sync {
     fn authorize(&self, call: &PreparedToolCall, context: &ExecutionContext)
         -> AuthorizationRecord;

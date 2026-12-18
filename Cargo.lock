@@ -4,10 +4,13 @@ version = 4
 
 [[package]]
 name = "agent-cli"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
+ "agent-executor-local",
+ "agent-mcp",
  "agent-policy",
+ "agent-profiles",
  "agent-protocol",
  "agent-provider-anthropic",
  "agent-provider-chat",
@@ -19,13 +22,14 @@ dependencies = [
  "agent-tools",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "toml",
 ]
 
 [[package]]
 name = "agent-core"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-protocol",
  "serde",
@@ -35,8 +39,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-executor-local"
+version = "0.25.0"
+dependencies = [
+ "agent-core",
+ "agent-policy",
+ "agent-protocol",
+ "agent-tools",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "agent-mcp"
+version = "0.25.0"
+dependencies = [
+ "agent-core",
+ "agent-executor-local",
+ "agent-policy",
+ "agent-protocol",
+ "agent-provider-http",
+ "agent-tools",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "agent-policy"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -49,8 +88,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-profiles"
+version = "0.25.0"
+dependencies = [
+ "agent-core",
+ "agent-executor-local",
+ "agent-policy",
+ "agent-protocol",
+ "agent-store-sqlite",
+ "agent-tools",
+ "csv",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "toml",
+ "uuid",
+]
+
+[[package]]
 name = "agent-protocol"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -59,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-anthropic"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -71,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-chat"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -84,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-gemini"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -97,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-http"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -110,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-mock"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-policy",
@@ -123,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-openai"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -135,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "agent-store-sqlite"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -148,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "agent-tools"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -340,6 +398,27 @@ checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
 dependencies = [
  "generic-array",
  "typenum",
+]
+
+[[package]]
+name = "csv"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52cd9d68cf7efc6ddfaaee42e7288d3a99d613d4b50f76ce9827ae0c6e14f938"
+dependencies = [
+ "csv-core",
+ "itoa",
+ "ryu",
+ "serde_core",
+]
+
+[[package]]
+name = "csv-core"
+version = "0.1.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704a3c26996a80471189265814dbc2c257598b96b8a7feae2d31ace646bb9782"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

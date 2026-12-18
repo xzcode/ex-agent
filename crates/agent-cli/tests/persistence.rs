@@ -397,8 +397,9 @@ fn saved_connection_and_tool_activation_survive_restart_and_mismatch_fails() {
     );
     success(&restored);
     assert!(text(&restored).contains("Connection: second"));
-    assert_eq!(text(&restored).matches("add: ").count(), 2);
-    assert!(!text(&restored).contains("multiply: "));
+    let restored_tools = records(&restored, "Tool: ");
+    assert_eq!(restored_tools.len(), 2);
+    assert!(restored_tools.iter().all(|tool| tool["name"] == "add"));
     assert!(errors(&restored).contains("Activation failed:"));
     let mismatch = run(
         &[
@@ -440,7 +441,7 @@ fn saved_connection_and_tool_activation_survive_restart_and_mismatch_fails() {
 }
 
 #[test]
-fn environment_check_reports_real_probe_results_without_claiming_enforcement() {
+fn environment_check_reports_actual_executor_probe() {
     let files = Files::new();
     drop(SqliteStore::open(&files.database).unwrap());
     let output = run(
@@ -453,15 +454,14 @@ fn environment_check_reports_real_probe_results_without_claiming_enforcement() {
     );
     success(&output);
     let report = &records(&output, "Environment: ")[0];
-    assert_eq!(report["mode"], "pure_only");
-    assert_eq!(report["enforcement_available"], false);
+    assert_eq!(
+        report["sandbox"]["backend"],
+        "linux-namespaces-chroot-seccomp-v1"
+    );
+    assert!(report["sandbox"]["available"].is_boolean());
     assert_eq!(
         report["workspace"],
         files.root.canonicalize().unwrap().to_str().unwrap()
     );
-    assert!(report["attempts"].is_array());
-    assert!(report["reason"]
-        .as_str()
-        .unwrap()
-        .contains("no enforcing isolation backend"));
+    assert!(!report["sandbox"]["detail"].as_str().unwrap().is_empty());
 }

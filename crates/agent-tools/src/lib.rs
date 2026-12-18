@@ -20,7 +20,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod schema;
-use schema::{parse_arguments, SchemaValidator};
+use schema::parse_arguments;
+pub use schema::SchemaValidator;
 
 pub trait PureTool: Send + Sync {
     fn definition(&self) -> ToolDefinition;
@@ -33,6 +34,8 @@ pub type NativeToolFuture<'a> =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeToolError {
     Failed(String),
+    /// A known failed execution whose structured output must be preserved.
+    FailedOutput(Value),
     Cancelled,
     /// Execution may have had an external effect; automatic retry is unsafe.
     Unknown(String),
@@ -407,6 +410,14 @@ impl ToolExecutor for ToolRegistry {
                     Ok(output) => ToolOutcome::from_result(result_for(&prepared.call, Ok(output))),
                     Err(NativeToolError::Failed(message)) => {
                         ToolOutcome::from_result(ToolResult::failure(&prepared.call, message))
+                    }
+                    Err(NativeToolError::FailedOutput(output)) => {
+                        ToolOutcome::from_result(ToolResult {
+                            call_id: prepared.call.id.clone(),
+                            name: prepared.call.name.clone(),
+                            is_error: true,
+                            output,
+                        })
                     }
                     Err(NativeToolError::Cancelled) => cancelled(&prepared.call, side_effect),
                     Err(NativeToolError::Unknown(message)) => ToolOutcome {

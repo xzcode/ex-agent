@@ -19,6 +19,9 @@ pub struct Config {
     pub instructions: Option<String>,
     pub runtime: RuntimeConfig,
     pub connections: BTreeMap<String, Connection>,
+    pub profile: Option<agent_profiles::ProfileConfig>,
+    pub mcp_servers: BTreeMap<String, agent_mcp::McpServerConfig>,
+    pub readonly_runtime_paths: Vec<String>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -29,6 +32,9 @@ impl Default for Config {
             ),
             runtime: RuntimeConfig::default(),
             connections: BTreeMap::from([("mock".into(), Connection::mock())]),
+            profile: None,
+            mcp_servers: BTreeMap::new(),
+            readonly_runtime_paths: Vec::new(),
         }
     }
 }
@@ -171,6 +177,24 @@ impl Config {
     }
     pub fn validate(&self) -> Result<(), String> {
         self.runtime.validate().map_err(|e| e.to_string())?;
+        if let Some(profile) = &self.profile {
+            profile.validate()?;
+        }
+        if self
+            .readonly_runtime_paths
+            .iter()
+            .any(|path| !std::path::Path::new(path).is_absolute() || path.contains('\0'))
+        {
+            return Err("readonly runtime paths must be absolute and NUL-free".into());
+        }
+        for (name, server) in &self.mcp_servers {
+            server
+                .validate()
+                .map_err(|_| "invalid MCP server configuration")?;
+            if name != &server.server_id {
+                return Err("MCP map name must match server_id".into());
+            }
+        }
         if !self.connections.contains_key(&self.default_connection) {
             return Err("default_connection is not configured".into());
         }

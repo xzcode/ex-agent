@@ -1,4 +1,4 @@
-name: Engine M11-M20 offline verification
+name: Engine M11-M25 offline verification
 on:
   push:
     paths:
@@ -23,12 +23,21 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust tools
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Enable isolated user namespace tests on the disposable runner
+        run: |
+          if test -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if test -f /proc/sys/kernel/unprivileged_userns_clone; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+          unshare --user --map-root-user --mount --net --ipc --pid --fork true
       - name: Check architecture and standalone lesson boundaries
         run: python3 scripts/check_architecture.py
       - name: Check formatting
@@ -37,7 +46,7 @@ jobs:
         run: cargo check --workspace --locked
       - name: Check all targets with Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test runtime, recovery, policy and raw HTTP contracts
+      - name: Test runtime, isolated execution, MCP and both task profiles
         run: cargo test --workspace --locked
       - name: Demonstrate dependent tools
         run: cargo run --locked -p agent-cli -- --demo --prompt /chain --events

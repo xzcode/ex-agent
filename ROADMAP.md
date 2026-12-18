@@ -35,7 +35,7 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 
 架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
 
-当前：M11–M20 代码与离线工程验收完成。统一 Runtime、四类 HTTP/SSE 适配器、SQLite 会话与恢复、上下文窗口、事件/取消/预算、异步工具注册与发现、精确动作授权和隔离探测均已实现。真实厂商 API smoke 单列待验收。M21–M30 保持规划状态；后续里程碑以实际实现、测试和功能验收为准。
+当前：M11–M25 代码与离线工程验收完成。统一 Runtime、四类原始 HTTP/SSE 适配器、SQLite 会话恢复、上下文管理、事件/取消/预算、工具注册、精确授权，以及实际 Linux 工作区/Shell/Git 执行、MCP、Skills、Coding/Office Profile 和独立产物验收均已实现。真实厂商 API smoke 单列待验收。M26–M30 保持规划状态。
 
 | 阶段 | 范围 | 目标 |
 |---|---|---|
@@ -44,6 +44,6 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 | E3 | M21–M25 | 文件、Shell、Git、MCP、Skills 与 Agent Profiles |
 | E4 | M26–M30 | Worker、子 Agent、SDK/API、EX Pilot 接入、评测与发布 |
 
-M16–M20 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M16-M20-ACCEPTANCE.md)。M11–M15 的历史验收另行保留。前十课源码和原有 workflow 保持不变。
+M21–M25 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M21-M25-ACCEPTANCE.md)。M11–M15、M16–M20 验收另作历史记录。前十课源码和原有教学 workflow 保持不变。
 
-下一步 M21：受限文件读写、目录/代码搜索、局部 patch 和 Diff。必须先接入真正约束工作区访问的执行后端，再开放工具；当前 native callback 不被当作 OS 沙箱，审批不能覆盖隔离缺失。
+下一步 M26：Local/Remote Worker、执行环境与产物抽象、认证及授权。基于当前本地真实执行器扩展环境选择，保留 exact action、持久化 intent/outcome 和未知结果不重放的规则；远程环境的边界单独验收。
