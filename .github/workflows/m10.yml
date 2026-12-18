@@ -1,0 +1,20 @@
+name: M10 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m10/**'
+      - '.github/workflows/m10.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test runtime and limits
+        run: cargo test --manifest-path lessons/m10/Cargo.toml
+      - name: Demonstrate runtime, retries, and statistics
+        run: printf '/chain\n/retry-after-tool\n/quota\n/incomplete\n/stats\n/exit\n' | cargo run --manifest-path lessons/m10/Cargo.toml -- --demo --events --max-steps 5
+      - name: Demonstrate reported-token stopping
+        run: printf '/chain\n/stats\n/exit\n' | cargo run --manifest-path lessons/m10/Cargo.toml -- --demo --events --max-tokens 100 --max-output-tokens 80

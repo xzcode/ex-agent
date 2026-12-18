@@ -1,8 +1,8 @@
 # EX Agent
 
-Learn how a coding agent works, from raw HTTP to an autonomous execution loop. Rust, raw model HTTP, no agent framework.
+A Rust-first learning project: raw model HTTP, SSE, tool calling and autonomous runtime. No model SDK or agent framework.
 
-## Current lesson: M09
+## Current lesson: M10
 
 - [M01 — Raw model HTTP](lessons/m01/README.md)
 - [M02 — CLI chat](lessons/m02/README.md)
@@ -12,13 +12,16 @@ Learn how a coding agent works, from raw HTTP to an autonomous execution loop. R
 - [M06 — First function call](lessons/m06/README.md)
 - [M07 — Tool Registry](lessons/m07/README.md)
 - [M08 — Tool result feedback](lessons/m08/README.md)
-- [M09 — Agent Loop / 中文学习笔记](lessons/m09/README.md)
-- [First ten lessons](ROADMAP.md)
+- [M09 — Agent Loop](lessons/m09/README.md)
+- [M10 — Agent Runtime / 中文学习笔记](lessons/m10/README.md)
+- [Learning roadmap](ROADMAP.md)
 
 ```sh
-cargo run --manifest-path lessons/m09/Cargo.toml -- --demo --trace --max-steps 12
+cargo run --manifest-path lessons/m10/Cargo.toml -- --demo --trace --events
 ```
 
-Try /chain (two dependent tools), /recover (correct a rejected call), /loop (request budget), /duplicate (repeated call ID), /tool or /multiply. Fictional model SSE events drive actual local Rust tools, not real model inference. For live requests set OPENAI_API_KEY locally, optionally OPENAI_MODEL, then omit --demo. Each model response may request at most one tool, but the agent can perform multiple consecutive calls in a user turn. A final response without a tool ends the turn. The positive request limit is configurable. No new tool is executed on the final allowed model request.
+Try /chain, /recover, /retry-after-tool, /retry-exhausted, /quota, /loop, /missing-usage, /incomplete, /stats and /exit. Offline model decisions and usage are simulated; local Rust tools and control flow run for real.
 
-M10 will focus on the basic Runtime. General-purpose engine design is deferred until after M10. Never commit credentials or publish sensitive traces.
+Optional per-turn controls: --max-steps N (attempts including retries, default 12), --max-retries N (default 2), --max-tokens N (reported-token continuation threshold, not a hard billing cap), --max-output-tokens N (per-response cap). Set OPENAI_API_KEY locally and optionally OPENAI_MODEL for live requests; omit --demo.
+
+M10 completes the foundation implementation. General-purpose engine architecture is deferred until the learner accepts M10. Never commit credentials or publish sensitive traces.
