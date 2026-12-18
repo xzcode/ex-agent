@@ -11,8 +11,8 @@
 | M05 | 流式响应 | SSE、异步处理、Token 统计 | 学员已确认 |
 | M06 | 第一个工具 | Function Calling、JSON Schema | 学员已确认 |
 | M07 | 工具注册 | Tool Registry 与参数校验 | 学员已确认 |
-| M08 | 工具执行与反馈 | Call ID、Tool Result | 本课学习中 |
-| M09 | Agent Loop | 自主循环与停止条件 | 未开始 |
+| M08 | 工具执行与反馈 | Call ID、Tool Result | 学员已确认 |
+| M09 | Agent Loop | 自主循环与停止条件 | 本课学习中 |
 | M10 | 基础 Runtime | 状态、异常、重试与预算 | 未开始 |
 
 每课：问题 → 原理 → 协议 → 最小实现 → 代码讲解 → 实际运行 → 实验 → 局限 → Git 保存 → 学员确认。
@@ -23,5 +23,6 @@ M04 GitHub Actions 离线验证通过，学员已确认学习验收。
 M05 GitHub Actions 离线验证通过，学员已确认学习验收。
 M06 GitHub Actions 离线验证通过，学员已确认学习验收。
 M07 GitHub Actions 离线验证通过，学员已确认学习验收。
-M08 保存完整模型输出、按 call_id 回传一次工具结果（含失败），以第二次模型响应完成本轮；不实现自主循环。
+M08 GitHub Actions 离线验证通过，学员已确认学习验收。
+M09 引入内层 Agent Loop、连续工具调用、错误反馈纠错、请求次数上限和重复 call_id 拦截；不提前实现 M10 的完整 Runtime、重试、预算管理或通用架构。
 完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。

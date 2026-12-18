@@ -1,0 +1,18 @@
+name: M09 offline verification
+on:
+  push:
+    paths:
+      - 'lessons/m09/**'
+      - '.github/workflows/m09.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test autonomous agent loop
+        run: cargo test --manifest-path lessons/m09/Cargo.toml
+      - name: Demonstrate dependent calls, correction and stopping
+        run: printf '/chain\n/recover\n/loop\n/duplicate\n/tool-interrupt\n/feedback-fail\nNext\n/exit\n' | cargo run --manifest-path lessons/m09/Cargo.toml -- --demo --trace --max-steps 3
