@@ -26,7 +26,7 @@ Idle → Preparing → RequestingModel → ExecutingTool → FeedingBack → Req
 
 ## 统计与历史
 
-每轮输出 Summary: JSON（状态、原因、耗时、尝试次数、完成响应数、重试数、工具成功/失败数、已报告 Token、无用量报告的尝试数）。/stats 显示本进程累计，不因回滚或 /reset 清零；/reset 只清除会话历史。失败/停止时回滚当轮 History，但保留执行统计与已处理 ID；外部副作用和费用不能通过 history.truncate 撤销。
+每轮输出 Summary: JSON（状态、原因、耗时、最终回答或 null、尝试次数、完成响应数、重试数、工具成功/失败数、已报告 Token、无用量报告的尝试数）。最终回答保存在 TurnReport.final_answer 中，便于未来非 CLI 调用方使用；未完成轮次为 null。Summary 可能包含敏感回答，不要公开。/stats 显示本进程累计，不因回滚或 /reset 清零；/reset 只清除会话历史。失败/停止时回滚当轮 History，但保留执行统计与已处理 ID；外部副作用和费用不能通过 history.truncate 撤销。
 
 ## 动手实验
 

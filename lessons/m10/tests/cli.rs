@@ -10,7 +10,10 @@ fn run(input:&str,args:&[&str])->Output {
     child.wait_with_output().unwrap()
 }
 fn records(bytes:&[u8],prefix:&str)->Vec<Value>{
-    String::from_utf8_lossy(bytes).lines().filter_map(|l|l.strip_prefix(prefix))
+    String::from_utf8_lossy(bytes).lines().filter_map(|l| {
+        // A piped stdin does not echo the user-entered newline after You>.
+        l.strip_prefix(prefix).or_else(|| l.strip_prefix("You> ")?.strip_prefix(prefix))
+    })
         .map(|v|serde_json::from_str(v).unwrap()).collect()
 }
 fn summaries(output:&Output)->Vec<Value>{
@@ -26,6 +29,7 @@ fn chain_completes_and_emits_ordered_runtime_events() {
     let o=run("/chain\n/exit\n",&[]);
     let s=summaries(&o); let s=&s[0];
     assert_eq!(s["state"],"completed");
+    assert_eq!(s["final_answer"],"[DEMO] 工具返回：600");
     assert_eq!(stat(s,"model_attempts"),3);
     assert_eq!(stat(s,"tool_successes"),2);
     assert_eq!(stat(s,"reported_total_tokens"),124);

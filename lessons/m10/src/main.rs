@@ -191,7 +191,8 @@ fn display_event(event: &RuntimeEvent, structured: bool) {
             println!();
             eprintln!("Model error: {}", event.data["message"].as_str().unwrap_or("Unknown"));
         }
-        "retry_scheduled" => println!("[Retry] delay={} ms (demo does not wait)", event.data["delay_ms"]),
+        "retry_scheduled" => println!("[Retry] delay={} ms{}", event.data["delay_ms"],
+            if event.data["demo"] == true { " (demo does not wait)" } else { "" }),
         "tool_started" => println!("Tool request: {} | call_id: {}",
             event.data["name"].as_str().unwrap_or(""), event.data["call_id"].as_str().unwrap_or("")),
         "tool_result" => {

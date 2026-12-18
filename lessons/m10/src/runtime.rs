@@ -2,7 +2,7 @@
 use crate::{feedback, registry::{self, ToolRegistry}, retry::ModelFailure, streaming::{self, Answer}};
 use reqwest::Client;
 use serde_json::{json, Value};
-use std::{collections::HashSet, error::Error, time::{Duration, Instant}};
+use std::{collections::HashSet, error::Error, time::Instant};
 
 #[derive(Clone, Copy)]
 pub struct RuntimeConfig {
@@ -105,13 +105,14 @@ pub struct TurnReport {
     sequence: u64,
     state: State,
     reason: String,
+    pub final_answer: Option<String>,
     stats: Stats,
     elapsed_ms: u128,
     config: RuntimeConfig,
 }
 impl TurnReport {
     fn new(turn_id: u64, config: RuntimeConfig) -> Self {
-        Self { turn_id, sequence:0, state:State::Idle, reason:String::new(),
+        Self { turn_id, sequence:0, state:State::Idle, reason:String::new(),final_answer:None,
             stats:Stats::default(), elapsed_ms:0, config }
     }
     fn emit(&mut self, state: State, kind: &'static str, data: Value,
@@ -123,6 +124,7 @@ impl TurnReport {
     pub fn to_json(&self) -> Value {
         json!({"turn_id":self.turn_id,"state":self.state.as_str(),"reason":self.reason,
             "elapsed_ms":self.elapsed_ms,"event_count":self.sequence,"stats":self.stats.to_json(),
+            "final_answer":self.final_answer,
             "limits":{"max_attempts":self.config.max_attempts,"max_retries":self.config.max_retries,
                 "max_tokens":self.config.max_tokens,"max_output_tokens":self.config.max_output_tokens},
             "reported_token_threshold_reached":self.config.max_tokens
@@ -169,7 +171,10 @@ impl AgentRuntime {
         self.history.push(json!({"role":"user","content":prompt}));
 
         let (state, reason) = match self.run_loop(prompt,&mut report,&mut sink).await {
-            Ok(()) => (State::Completed,"model returned no further tool call".to_owned()),
+            Ok(text) => {
+                report.final_answer = Some(text);
+                (State::Completed,"model returned no further tool call".to_owned())
+            }
             Err(Halt::Stopped(reason)) => (State::Stopped,reason),
             Err(Halt::Failed(reason)) => (State::Failed,reason),
         };
@@ -199,7 +204,7 @@ impl AgentRuntime {
     }
 
     async fn run_loop(&mut self, prompt:&str, report:&mut TurnReport,
-                      sink:&mut impl FnMut(&RuntimeEvent)) -> Result<(), Halt> {
+                      sink:&mut impl FnMut(&RuntimeEvent)) -> Result<String, Halt> {
         let mut step = 1_usize;
         loop {
             self.check_next_request(report)?;
@@ -257,7 +262,7 @@ impl AgentRuntime {
                         self.check_next_request(report)?;
                         let delay = crate::retry::backoff(retry_index,hint);
                         report.emit(State::RetryWaiting,"retry_scheduled",json!({
-                            "delay_ms":delay.as_millis(),"next_retry":retry_index+1
+                            "delay_ms":delay.as_millis(),"next_retry":retry_index+1,"demo":self.live.is_none()
                         }),sink);
                         if self.live.is_some() { tokio::time::sleep(delay).await; }
                         retry_index += 1;
@@ -267,7 +272,7 @@ impl AgentRuntime {
 
             let (answer, usage_known) = answer;
             self.history.extend(answer.output);
-            let Some(call) = answer.call else { return Ok(()); };
+            let Some(call) = answer.call else { return Ok(answer.text); };
 
             // Do not execute a tool if no next model attempt can consume its result.
             self.check_next_request(report)?;
