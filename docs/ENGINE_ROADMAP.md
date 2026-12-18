@@ -1,0 +1,54 @@
+# 通用 Agent 执行引擎实施路线（M11–M30）
+
+状态：规划，未开始开发。基线 M10 已完成代码及离线验证；真实 API 未独立验证。M11–M30 是建议的实施顺序，不等于当前已实现功能。根据真实使用反馈可调整，不预设发布时间。
+
+## E1：独立引擎与模型协议（M11–M15）
+
+| 里程碑 | 实现范围 | 验收门槛 |
+|---|---|---|
+| M11 | 根 Cargo workspace、protocol/core 端口、mock provider、native tools、CLI 装配；迁移 M10 基础运行行为 | 根 workspace 编译；mock 完成多步计算、错误反馈和上限停止；core 无厂商 HTTP/JSON、无 stdout、无 API Key；历史课程不变 |
+| M12 | OpenAI Responses adapter、通用 SSE decoder、规范化事件与完整 replay、错误/usage/能力映射 | 契约 fixture 及离线闭环通过；使用合法凭据进行真实 SSE + 工具反馈 smoke，未取得凭据则 live 单列待验收 |
+| M13 | Claude Messages adapter、content block 累积、tool_result、thinking/signature 和 stop_reason | 同一核心程序在两种 adapter 的 fixture 下执行相同工具；各自原始 replay 保留；有凭据时验证 live |
+| M14 | OpenAI-compatible Chat Completions adapter、Base URL/连接配置、模型能力管理 | 文本与工具协议适配；认证不泄漏、endpoint 及 TLS 验证、兼容能力明确；不假设全部第三方兼容实现一致 |
+| M15 | Gemini adapter；多 provider 配置与显式切换边界 | 同一 Runtime 适配多个模型；不直接跨厂商传原始 replay；有凭据时各自 live smoke |
+
+## E2：工程运行时、安全与工具系统（M16–M20）
+
+| 里程碑 | 实现范围 | 验收门槛 |
+|---|---|---|
+| M16 | Session/Run/Turn/Step/Attempt ID、SQLite 会话/事件/工具记录、恢复 checkpoint | 进程重启恢复历史和用量；工具 intent 与结果可追溯；未知副作用不盲目重跑 |
+| M17 | Context 管理、窗口与 Token 估算、裁剪、摘要、缓存友好构造、provider replay 保留策略 | 长会话可继续；工具请求与结果不被拆断；错误/摘要不抹掉重要约束；区分估算与实际用量 |
+| M18 | 完善 Runtime 状态、事件订阅、取消、超时、重试、资源预算、并发基础 | 可取消模型请求；区分正常结束/拒绝/截断/停止/失败；预算可配置；不将未知用量算零 |
+| M19 | 异步工具接口、Schema 验证、结构化结果、动态 Registry、ActiveToolSet 与按需发现 | 不改 Core 即可注册新工具；不支持的 schema 明示拒绝；未暴露或未授权工具不能执行 |
+| M20 | Permission Policy、审批与 workspace/执行环境边界，隔离能力探测 | 默认最小权限；路径、网络与副作用风险分开控制；隔离不可用时明确拒绝受限操作；越权/注入测试 |
+
+## E3：可用 Agent 能力（M21–M25）
+
+| 里程碑 | 实现范围 | 验收门槛 |
+|---|---|---|
+| M21 | 受限文件读写、目录搜索、代码搜索、局部 patch、Diff | workspace 内完成代码编辑任务；拒绝越界、符号链接逃逸等；写入需授权并记录 |
+| M22 | 受限 Shell/进程、PTY、Git、构建与测试 | 在隔离环境完成编译、修复、测试；执行超时/取消有效；权限检查与审计先于执行 |
+| M23 | MCP Client（本地 stdio、远程受支持传输）、工具发现和结果转换 | MCP 工具通过同一 Registry 执行；认证及权限隔离，连接异常可处理；不自动信任外部描述 |
+| M24 | Agent Profiles、项目指令、Skills 加载与信任边界 | 不改 Runtime 切换角色/工具/策略；文件/技能内容不能绕过授权 |
+| M25 | Coding、Office 等至少两个独立 Profile，最小办公产物工具，任务验证机制 | 同一引擎执行真实工作区编程任务及文档/数据产物任务；有可验证结果；不复制 Agent Loop |
+
+## E4：服务化、调度与发布（M26–M30）
+
+| 里程碑 | 实现范围 | 验收门槛 |
+|---|---|---|
+| M26 | Local/Remote Worker、环境与产物抽象、认证与授权 | 同一任务可在两个受支持执行环境运行；环境权限隔离，断线/未知执行状态可追溯 |
+| M27 | 子 Agent、任务拆分、受控并行与调度 | 子任务继承或收紧权限和预算；资源冲突有控制；可取消并聚合结果 |
+| M28 | Rust SDK、服务 API、会话与运行事件订阅 | 外部应用无需解析 CLI 文本即可创建会话、执行任务、订阅事件及取消 |
+| M29 | CLI/TUI 打磨、EX Pilot 接入（通过公开 SDK/API） | 独立 CLI 和 EX Pilot 原生引擎入口均可使用，具体 EX Pilot 集成以其仓库协作为准 |
+| M30 | 综合评测、跨平台构建、发布与运维文档 | 关键安全、恢复、编程/办公链路真实验收；明确支持平台和 provider；达到门槛后发布 v1.0 |
+
+## M11 第一批实施边界
+
+1. 冻结前十课独立目录及现有 CI；根工作区开始独立演进。
+2. 创建协议数据类型（ID、ModelRequest、ModelTurn、ModelEvent、ToolCall、ToolResult、Usage、StopReason、ModelError），以及 core 端口。先以最小集合支撑 M10 回归，避免一次性设计所有未来字段。
+3. 提取有界 Runtime，保持状态、预算、工具反馈与去重的基本语义；采用 mock provider 验证多步骤依赖与异常。UI 通过事件接收输出。
+4. 提取工具注册与纯计算工具；正式实现沿用严格输入验证，不引入文件、Shell 或远程副作用。
+5. CLI 装配模块；根 Cargo workspace 进行 fmt/check/test 和一次可运行 demo。清晰区分 mock 与 live。
+6. 提交 M11 代码、说明和验收结果；M12 才接入实际 OpenAI adapter，随后逐步迁移流式细节。
+
+M11 的目的不是追求 crate 数量，而是形成可依赖、可测试、可独立演进的接口边界。M10 原有真实 API 模式仍可用于手动对照。未通过真实模型验收前，不宣称多模型产品已可用。

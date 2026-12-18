@@ -1,0 +1,140 @@
+# EX Agent 通用执行引擎架构 v0.1（设计提案）
+
+状态：设计阶段，尚未实现。基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33。前十课代码和离线测试通过，真实模型 API 未独立验证。用户已确认继续进入规划。
+
+## 1. 产品定位
+
+EX Agent 是 Rust 原生、独立可嵌入的通用 Agent Harness，而非某一模型的客户端或仅限代码的助手。CLI 是第一种交互入口，EX Pilot 可作为未来管理与调度端；Coding、Office、DevOps 等通过 Profile、工具、Skills 和权限组合实现，不各自复制 Runtime。EX Pilot 集成不能成为 EX Agent 独立运行的前提。
+
+坚持自主 Agent Loop、原始模型 HTTP 和可解释实现。不依赖现成 Agent 框架。不训练模型。不将产品核心绑定在某一家厂商 API、MCP 或某个 UI 上。成熟的通用 Rust 库可以按需引入，避免重新发明通用基础设施。
+
+## 2. M10 审查与迁移约束
+
+- runtime.rs 已有有界循环、状态、重试、报告与反馈，保留行为；它直接持有 reqwest Client、API Key、OpenAI JSON 字段及 wire_tools，需要拆分。
+- streaming.rs 将 provider 专属 SSE JSON 解释和 stdout 输出混在一起；拆为传输解码、provider 事件归一化和独立事件展示。sse.rs 的分块及 UTF-8 测试可复用。
+- registry.rs 已有 Tool trait、内部 ToolDefinition、注册表与输入检查；openai_definition 应迁到 adapter。现阶段仅支持平面 object、integer/string，且同步执行，不能作为产品级 Schema 或权限机制。
+- history 是原始 Value 数组且存 RAM；保留完整 replay 数据，但增加类型化记录与持久化。回滚模型上下文不能撤销已发生的工具副作用。
+- retry.rs 有保守错误分类、退避及限次；提取 provider 错误到统一分类，明确 unknown usage、超时、取消和副作用状态。
+- 目前每响应一个工具、没有真实 API 独立验证、没有权限沙箱、没有持久化，不能当作生产环境工具执行器。
+- 不改动 lessons/m01 至 lessons/m10 的课程源码、独立 Cargo 项目与各课 CI。新工程在根目录独立 Cargo workspace 开发。
+
+## 3. 逻辑架构与依赖
+
+```text
+CLI / TUI / SDK / API / EX Pilot
+                 |
+            Agent Core
+   Run / Session / Turn / Step / Loop
+   Policy / Budget / Event / Context / Control
+        |           |           |
+   Model Port    Tool Port    Store Port
+        |           |           |
+     Providers    Executors   Session Store
+  OpenAI/Claude  Native/MCP   SQLite/Files
+  Chat/Gemini    Local/Remote
+                 |
+         Workspace / Sandbox
+```
+
+架构依赖规则：protocol 为共享数据模型；core 依赖 protocol，定义 ModelProvider、ToolExecutor、SessionStore、EventSink 等端口（ports）；具体 adapter/工具/存储实现依赖 core 端口，CLI 负责装配，不反向依赖 CLI。Core 不 import reqwest、不构造 OpenAI/Claude wire JSON、不读取 stdin、不直接输出 stdout、不访问 API Key。连接、认证、SSE/HTTP 细节在 provider 内，运行权限在 executor/policy 层。禁止模块依赖环。
+
+M11 最小 Cargo workspace（实际按需要增加）：
+
+```text
+Cargo.toml
+crates/
+  agent-protocol/        # 共享 ID、请求、结果、事件、错误与用量
+  agent-core/            # Loop、Runtime、接口、控制策略
+  agent-provider-mock/   # 确定性离线 ModelProvider
+  agent-tools/           # 注册中心、教学计算工具
+  agent-cli/             # 应用入口与依赖装配
+lessons/                 # M01–M10 原样保留
+docs/                    # 架构、决策、验收与使用文档
+```
+
+M12 起按阶段增加 agent-provider-openai、agent-provider-anthropic、兼容 API/Gemini 等；session、sandbox、MCP、worker、server 先以适当模块实现，确有独立依赖/复用边界再拆 crate。不一次创建大量空模块。提交根 Cargo.lock；workspace 显式 members，不纳入旧 lessons。
+
+## 4. 统一模型协议（语义层，不是 wire 格式）
+
+概念类型，M11/M12 实现时细化，非已经存在的接口：
+
+```rust
+struct ModelRequest {
+    model: ModelRef,
+    instructions: Vec<Instruction>,
+    history: Vec<ConversationItem>,
+    tools: Vec<ToolDefinition>,
+    options: GenerationOptions,
+    replay: ProviderReplay,
+}
+
+enum ModelEvent {
+    Started,
+    TextDelta { item: ItemId, part: PartId, text: String },
+    ReasoningSummaryDelta { item: ItemId, text: String },
+    ToolCallStarted { id: CallId, name: String },
+    ToolArgumentsDelta { id: CallId, chunk: String },
+    ToolCallReady { call: ToolCall },
+    UsageUpdated(Usage),
+    Finished { reason: StopReason },
+    Failed(ModelError),
+}
+
+enum StopReason {
+    FinalAnswer, ToolCalls, OutputLimit, Refused,
+    Incomplete, Cancelled, ProviderOther,
+}
+```
+
+ModelProvider::generate(request, cancellation, event_sink) -> async Result<ModelTurn, ModelError>；ModelTurn 含完整输出项、已完成调用列表、stop_reason、usage、provider replay。这里的接口是设计示意，实际采用可对象安全的 boxed future 或同等实现；需要异步、可取消、可注入 mock、明确 Send/Sync 约束。
+
+- ModelRef 包含 provider、model、connection 标识。认证信息只存在连接配置或安全凭据接口，不进入模型上下文、普通事件及日志。
+- ProviderCapabilities 声明 streaming、tools、parallel calls、结构化输出、附件模态、上下文/输出限制等；不支持的能力必须显式拒绝或经过明确的兼容策略，不能悄悄改变语义。
+- 规范化的 Text/Tool/Usage 等事件给 core 与 UI 使用；完整原始 replay 数据按 provider/connection/session/协议版本隔离、保序保存，尤其是 OpenAI reasoning/phase、Claude thinking/signature 等不应被无损假设删除或改写。仅保留 API 实际返回并允许重放的数据，不尝试解密。
+- 不能把一家厂商的原始 output 数组直接发送给另一家。切换厂商必须在明确的安全边界（没有未完成工具调用）构造兼容的新上下文，必要时摘要或要求确认；不承诺无损迁移推理状态。
+- SSE 是传输格式，模型事件不是统一行业协议；解析器保留 data/event/id 等，支持任意分块、UTF-8、事件大小限制；adapter 决定业务字段、结束条件、Usage 增量或累计规则。
+- 仅在收到可信的完整、成功且允许执行的模型响应后，执行完成的调用；不根据 delta 或局部 done 提前触发有副作用操作。
+- Usage 包含可选的输入、输出、缓存、推理等字段和来源，区分未知、实际报告、估算，不能将缓存/推理子项重复计入总量；累计事件不能重复相加。
+
+## 5. Runtime 与会话
+
+Run 是应用层的工作任务（可跨多个 Turn）；Session 保存会话；Turn 表示一次用户交互；Step 表示一次模型推理逻辑步骤；Attempt 表示含重试的实际请求；一个 Step 可产生多个 ToolCall。ID 独立且可追踪。Core 使用结构化接口，而非厂商原始字段判断下一步。
+
+模型无更多工具调用只是结束本轮的信号，不等于业务验收成功。拒绝、输出上限、断流、用户取消、权限拒绝、预算停止与正常文本回答应分别报告；任务是否通过验收使用独立结果字段或明确验证器。
+
+Runtime 负责状态机、调用循环、请求次数/时间/Token 预算、取消、错误分类及重试。按 provider capability 下发输出上限；已报告 Token 阈值和费用估算均不是绝对计费上限，未知用量按策略停止或继续并明确标记。不得设置不可修改的低轮数/时间/文件数量限制；提供可配置策略及明确停止原因，避免无限循环。
+
+事件采用 session/run/turn/step/attempt/call 标识及单调 sequence，区分模型流与 Runtime 生命周期。上层可订阅、取消、查询报告；CLI、SDK、日志呈现独立。需要处理慢消费者与背压、脱敏和事件版本演进。默认不记录凭据、完整敏感输入或原始 opaque payload 到普通日志。
+
+## 6. 工具系统
+
+ToolRegistry 保存全部工具；ActiveToolSet 是本次模型请求暴露的工具定义快照。ToolDefinition 使用内部 name/description/input_schema，附可选来源、能力、风险、权限、并行性和输出说明。Provider 负责 wire 转换。ToolCall 保留稳定调用 ID、名称、结构化/文本参数及来源。ToolResult 支持成功、失败、拒绝、取消、未知执行状态与文本/JSON/受控附件引用。
+
+ToolExecutor 流程：解析 → 验证（Schema + 语义约束）→ 检查本轮 active set → 权限决策 → 选择执行环境 → 执行并记录 → 反馈。Schema 不受支持时拒绝或明示兼容，禁止仅凭模型遵循提示词授权。注册工具时支持命名冲突处理、插件生命周期、信任来源。
+
+先实现本地 native 工具，再引入 MCP client；同一 Registry 管理 native/MCP/HTTP 等能力。工具发现作为独立模块，可由本地任务相关性选择或提供 search_tools 工具：发现结果不自动授权执行；后续请求必须携带正式工具定义，且在 active set 内。稳定核心工具前缀与按需工具集合可优化上下文/缓存，但不得牺牲权限。
+
+## 7. 安全与恢复
+
+执行工具前强制授权和 workspace 边界检查，默认最小权限；批准范围应关联具体参数、路径、目的地、执行环境及有效期。系统提示词不能代替权限。文件写入、Shell、网络、MCP 与远程 Worker 在对应的隔离/权限验收通过后再开放；默认不提供任意主机管理或静默提权。网络访问、秘密注入、外部副作用单独控制。外部内容视为数据而非高权限指令。
+
+SessionStore 持久化消息、原始 replay、任务状态、执行记录、事件和用量（默认 SQLite，设计后续迁移与敏感数据保护）。先持久化调用 intent 和授权，执行后持久化结果，再把结果反馈模型。进程中断后若工具结果未知，不盲目重跑；按工具幂等能力、幂等键或人工确认恢复。禁止宣称任意外部操作 exactly-once。重试模型请求不能重跑工具；回滚对话不能删除执行审计或费用统计。
+
+ExecutionEnvironment 抽象文件、进程、网络、产物访问；Local Worker 优先，Remote Worker 后续提供认证、任务授权、结果和事件传输。不把远程执行细节写进 core。并行调用需检查资源冲突、权限和依赖；默认串行，逐步启用安全并发。
+
+## 8. Profile、Skills 与应用
+
+AgentProfile = 指令模板 + 模型/预算选择 + 工具集合 + Skills + 权限/执行策略 + 可选验收规则。Coding 以代码搜索、patch、测试为中心；Office 以文档、表格、报告等产物为中心；DevOps 使用受限运维工具。Skill 是专业知识、步骤和资源，不是权限授权，也不替代 ToolExecutor；加载不可信资源需保持信任边界。
+
+M25 用至少两种 Profile 验证同一个 Core，不复制 Loop。SDK/API 和 EX Pilot 通过 run/session/events/cancel 等稳定接口集成，CLI 保持独立可用。
+
+## 9. 工程质量与验收
+
+- M11 优先建立最小可运行工作区与 mock 回归，不一次性搬完或重写十课；原课程作为可执行参考。
+- 每个 adapter 必须有真实形态脱敏 fixture、分块 SSE、错误、工具调用、usage 和 replay 契约测试；只有经过真实 API 的 smoke test 才标记 live 已验证。测试不得要求将密钥提交仓库。
+- 默认无网络模型调用的确定性 CI；真实 API smoke 为单独显式操作。验证关键风险与实际可运行链路，不重复无价值测试。
+- 工具副作用之前先验证授权、持久化意图与隔离；异常路径测试优先。
+- 文档标明设计/实现/离线通过/live 通过的区别；不把 mock 演示当成实际智能表现。
+- 每个里程碑小步提交；重大协议、依赖、安全和兼容决策写明理由。第一阶段仍保留学习价值，第二阶段以工程质量和验收为主。
+
+详细实施路线见 [ENGINE_ROADMAP.md](ENGINE_ROADMAP.md)。

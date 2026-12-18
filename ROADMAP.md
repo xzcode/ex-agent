@@ -1,6 +1,8 @@
-# EX Agent 学习路线（M01–M10）
+# EX Agent 开发路线
 
-采用 Rust；不使用模型 SDK 或现成 Agent 框架。每课只增加当前需要的知识，保留独立可运行的 Cargo 项目。
+## 第一阶段：Agent 基础学习（M01–M10）
+
+采用 Rust；不使用模型 SDK 或现成 Agent 框架。第一阶段每课只增加当前需要的知识，保留独立可运行的 Cargo 项目。
 
 | 课程 | 内容 | 目标 | 学习状态 |
 |---|---|---|---|
@@ -13,7 +15,7 @@
 | M07 | 工具注册 | Tool Registry 与参数校验 | 学员已确认 |
 | M08 | 工具执行与反馈 | Call ID、Tool Result | 学员已确认 |
 | M09 | Agent Loop | 自主循环与停止条件 | 学员已确认 |
-| M10 | 基础 Runtime | 状态、异常、重试与预算 | 本课学习中 |
+| M10 | 基础 Runtime | 状态、异常、重试与预算 | 代码及离线验证通过，进入架构规划 |
 
 每课：问题 → 原理 → 协议 → 最小实现 → 代码讲解 → 实际运行 → 实验 → 局限 → Git 保存 → 学员确认。
 M01 GitHub Actions 离线验证通过，学员已确认学习验收；真实 API 调用结果未获得独立验证。
@@ -25,5 +27,21 @@ M06 GitHub Actions 离线验证通过，学员已确认学习验收。
 M07 GitHub Actions 离线验证通过，学员已确认学习验收。
 M08 GitHub Actions 离线验证通过，学员已确认学习验收。
 M09 GitHub Actions 离线验证通过，学员已确认学习验收。
-M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已报告 Token 预算、统计与进程内调用去重。等待学员验收；真实 API 未独立验证。
-完成 M10 后才进行通用 Agent 执行引擎的架构调整；不提前开发其他场景或复杂抽象。
+M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已报告 Token 预算、统计与进程内调用去重。GitHub Actions 34 项测试及离线演示通过（769fd65）；用户确认继续进入架构规划，真实 API 未独立验证。
+完成前十课后进入通用 Agent 执行引擎架构调整。历史课程冻结，不在 lessons/ 内进行产品重构。
+
+
+## 第二阶段：通用 Agent 执行引擎（M11–M30）
+
+架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
+
+当前：架构规划。M11–M30 尚未开始开发；后续里程碑以实际实现、测试和功能验收为准，不以计划表视为完成。
+
+| 阶段 | 范围 | 目标 |
+|---|---|---|
+| E1 | M11–M15 | 独立 Rust Workspace、统一模型协议、OpenAI/Claude/兼容 API/Gemini |
+| E2 | M16–M20 | 持久化、上下文、执行控制、工具发现、权限与隔离 |
+| E3 | M21–M25 | 文件、Shell、Git、MCP、Skills 与 Agent Profiles |
+| E4 | M26–M30 | Worker、子 Agent、SDK/API、EX Pilot 接入、评测与发布 |
+
+下一步 M11：从 M10 提取最小可运行工程骨架，以 mock provider 和本地纯计算工具验证依赖边界；M12 接入真实 OpenAI Adapter 并进行真实 API 验证（需合法可用的 API 凭据，无法取得时明确标为未验收）。
