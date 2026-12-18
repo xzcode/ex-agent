@@ -83,6 +83,9 @@ def source_snapshot(root: Path, commit: str | None = None) -> dict[str, bytes]:
             result[path.relative_to(root).as_posix()] = path.read_bytes()
     else:
         require(COMMIT_SHA.fullmatch(commit) is not None, "tested commit must be a full hexadecimal commit ID")
+        object_type = subprocess.run(["git", "cat-file", "-t", commit], cwd=root, capture_output=True)
+        require(object_type.returncode == 0 and object_type.stdout.strip() == b"commit",
+                "tested commit is unavailable or is not a Git commit; fetch its Git history")
         process = subprocess.run(
             ["git", "archive", "--format=tar", commit, "--", "crates", *SOURCE_FILES],
             cwd=root, capture_output=True,

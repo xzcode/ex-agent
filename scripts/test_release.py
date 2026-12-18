@@ -115,7 +115,7 @@ class ReleaseTests(unittest.TestCase):
             path = self.root / name
             path.write_text(path.read_text(encoding="utf-8").replace("1.0.0-rc.1", "1.0.0"), encoding="utf-8")
         source = self.root / "crates/agent-example/src/lib.rs"
-        source.write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
+        source.write_bytes(source.read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8"))
         self.assertEqual(self.fingerprint, support.source_fingerprint(self.root))
         lock = self.root / "Cargo.lock"
         lock.write_text(lock.read_text(encoding="utf-8").replace('name = "serde"\nversion = "1.0.0"',

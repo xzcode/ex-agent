@@ -12,6 +12,7 @@ on:
       - 'scripts/publish_release.py'
       - 'scripts/release_support.py'
       - 'scripts/test_release.py'
+      - 'scripts/test_live_acceptance.py'
       - 'scripts/live_acceptance.py'
       - 'docs/M30-LIVE-ACCEPTANCE.json'
       - 'service.example.toml'
@@ -29,6 +30,7 @@ on:
       - 'scripts/publish_release.py'
       - 'scripts/release_support.py'
       - 'scripts/test_release.py'
+      - 'scripts/test_live_acceptance.py'
       - 'scripts/live_acceptance.py'
       - 'docs/M30-LIVE-ACCEPTANCE.json'
       - 'service.example.toml'
@@ -45,8 +47,35 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
+      - name: Stop superseded master builds before publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ['GITHUB_REPOSITORY']
+          number = int(os.environ['GITHUB_RUN_NUMBER'])
+          def read(path):
+              return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
+          runs = read(f'repos/{repo}/actions/workflows/engine.yml/runs?branch=master&event=push&per_page=100')
+          for run in runs['workflow_runs']:
+              if run['run_number'] >= number or run['status'] == 'completed':
+                  continue
+              jobs = read(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")['jobs']
+              # Do not interrupt a publication that has already started.
+              if any(job['name'] == 'publish' and job['status'] != 'queued' for job in jobs):
+                  continue
+              result = subprocess.run(['gh', 'api', '--method', 'POST', f"repos/{repo}/actions/runs/{run['id']}/cancel"], capture_output=True)
+              if result.returncode and read(f"repos/{repo}/actions/runs/{run['id']}")['status'] != 'completed':
+                  raise SystemExit('Could not stop a superseded build')
+              print(f"Stopped superseded build {run['id']}")
+          PY
       - name: Install stable Rust tools
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Enable isolated user namespace tests on the disposable runner
@@ -61,7 +90,9 @@ jobs:
       - name: Check architecture and standalone lesson boundaries
         run: python3 scripts/check_architecture.py
       - name: Verify release evidence, archives and publication failure gates
-        run: python3 scripts/test_release.py
+        run: |
+          python3 scripts/test_release.py
+          python3 scripts/test_live_acceptance.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Compile workspace

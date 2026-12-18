@@ -237,8 +237,11 @@ class ApprovalGate:
         if not isinstance(source, str) or len(source) > 4096:
             return False
         try:
-            return ast.dump(ast.parse(source), include_attributes=False) == ast.dump(
-                ast.parse(FIXED_SOURCE), include_attributes=False)
+            # Python executes the UTF-8 bytes written by file_write, including
+            # its coding-cookie decoding. Parsing a Unicode string would skip
+            # that decoding and could hide executable lines in an encoded comment.
+            return ast.dump(ast.parse(source.encode("utf-8")), include_attributes=False) == ast.dump(
+                ast.parse(FIXED_SOURCE.encode("utf-8")), include_attributes=False)
         except (SyntaxError, ValueError, RecursionError):
             return False
 
