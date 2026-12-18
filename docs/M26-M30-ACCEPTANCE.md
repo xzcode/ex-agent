@@ -2,6 +2,8 @@
 
 日期：2026-12-18。基线：M25 `529517001f4ba71bf2c553075f209f26ea7fc110`。本批使用 20 个实际 Rust crate；历史 M01–M10 课程源码及教学 workflow 保持独立。
 
+候选版 [v1.0.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0-rc.1) 已发布，准确源码为 `2f7bcac0080d977969c762221d66d91123ab9249`。[同提交 CI](https://github.com/xzcode/ex-agent/actions/runs/50272157153) 的完整 verify、五个平台 package、publish 全部成功；五个压缩包及五个 SHA-256 文件均已发布并重新下载验证。真实模型验收仍单独等待完整测试连接，不能由这次工程及发布结果代替。
+
 ## 实现与证据
 
 | 里程碑 | 实际交付 | 验收证据 |
@@ -9,10 +11,30 @@
 | M26 | `agent-worker`、独立 `ex-agent-worker`、host/CLI/SDK 远程选择、产物传输 | 真实本地与 HTTP 两环境任务；隔离 Shell；二进制往返 SHA；鉴权/审批；独立 Worker SIGKILL→重开→Unknown 查询→不重放 |
 | M27 | `agent-scheduler`，通过 SDK 公开 | 独立 Runtime 子会话；依赖数据汇总；并发峰值与独占锁；工具/预算拒绝；实际 SQLite 租约替代后旧权限失效；真实写入后结果丢失跨重启仍封锁 |
 | M28 | `agent-host`、`agent-sdk`、`agent-service`，HTTP v1 | 真实 HTTP 与 SQLite 幂等/重启/事件 cursor；精确审批前零写入；冻结资料；同资源 409；API→Worker 真实文件；丢失 acknowledgement 后 Unknown 和 shutdown 清理失败 |
-| M29 | CLI `--worker`/`--version`/`/status`、EX Pilot `ex-agent-api` Runtime | CLI 20 项回归；Pilot Java HTTP 契约、前端构建及跨语言联调单独记录 |
-| M30 | 五个平台发布矩阵、压缩包 manifest/SHA、发布脚本、部署/运维/支持文档 | Linux 全工作区门禁；平台实际构建结果以同提交 CI 为准；稳定发布另需真实模型验收 |
+| M29 | CLI `--worker`/`--version`/`/status`、EX Pilot `ex-agent-api` Runtime | CLI 20 项回归；Pilot 477 项 Java、40 项完整浏览器、18 组 packaged smoke、6 组实际 Rust/Java/browser 链路通过 |
+| M30 | 五个平台发布矩阵、压缩包 manifest/SHA、发布脚本、部署/运维/支持文档 | 同提交五平台实际原生构建、测试、打包与 RC 发布全通过；稳定发布另需真实模型验收 |
 
 本机完整 `cargo test --workspace --offline`：**229 passed，0 failed，0 ignored**。其中新增 Worker 6 项、Scheduler 9 项、API 6 项，原有配置测试从 CLI 移入 host。模型决定来自可控 mock/loopback HTTP fixture；文件、隔离进程、数据库、HTTP 和独立服务重启都真实执行。这些证据不能代替真实厂商模型行为。
+
+## 跨平台与发布结果
+
+| 目标 | 实际结果 |
+|---|---|
+| Linux x86_64 | 原生 release build、可移植测试、三个程序 smoke、归档与校验上传通过；主 verify 包含全部 229 项 Rust 测试 |
+| Linux ARM64 | 原生 build、可移植测试及 23 项实际 Executor/Worker/API 集成通过，包含真实 PTY、namespace、进程清理和 Unknown 恢复 |
+| macOS Intel | 原生 build、可移植测试、三个程序 smoke、归档上传通过 |
+| macOS Apple Silicon | 实际 macOS 26 ARM64 runner 与 aarch64 Rust 工具链；73 项可移植测试、三个程序 smoke、归档上传通过 |
+| Windows x64 | 原生 build、可移植测试、三个程序 smoke、ZIP 归档上传通过 |
+
+ARM64 的 23 项为独立原生平台执行的已有集成测试，不叠加成新的工作区测试总数。第一次 ARM64 构建暴露 PTY 缓冲区写死 `i8` 的 FFI 类型差异，已改用 `libc::c_char`；随后实际 PTY 与隔离测试通过。macOS/Windows 的通过范围为控制端，未声称具有本地 Linux 执行后端。
+
+发布另外执行 6 项归档/证据/标签/附件故障回归，以及 1 项真实 Python 文件编码与审批 AST 一致性的回归。发布脚本先验证五个平台的准确版本、commit、源码指纹和所有文件哈希，再非覆盖创建 tag；最后重新下载 10 个附件逐一核对，实际记录 `published_verified_release`。
+
+## EX Pilot 集成证据
+
+集成已提交为 [xzcode/ex-pilot a7d276d](https://github.com/xzcode/ex-pilot/commit/a7d276d3689d754ac0cf200cd8cbc605ff0b9618)，操作与验收分别见该仓库的 [使用说明](https://github.com/xzcode/ex-pilot/blob/a7d276d3689d754ac0cf200cd8cbc605ff0b9618/docs/ex-agent-integration.md) 和 [验收记录](https://github.com/xzcode/ex-pilot/blob/a7d276d3689d754ac0cf200cd8cbc605ff0b9618/docs/verification/ex-agent-integration.md)。
+
+实际链路包括浏览器完整审批后由 Rust 写入 Markdown、拒绝不写、取消后确认清理、杀死服务后保留 Pilot intent/guard。477 项 Java 测试、18 组已有 packaged smoke 与 6 组实际跨语言链路通过；最终一次完整浏览器 suite 为 40/40 通过。此前异步响应和界面采样时序造成的失败及定向测试校正已保留，未拼接成功子集、未放宽生产权限。此记录不宣告 EX Pilot 整个 M17 或其用户机器 native installer 验收完成。
 
 ## 关键故障语义
 
