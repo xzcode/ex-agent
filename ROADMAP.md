@@ -35,7 +35,7 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 
 架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
 
-当前：M11–M15 代码与离线工程验收完成。统一 Runtime、工具、四类 HTTP/SSE 适配器、连接配置与安全切换已实现。真实厂商 API smoke 单列待验收。M16–M30 尚未开发；后续里程碑以实际实现、测试和功能验收为准。
+当前：M11–M20 代码与离线工程验收完成。统一 Runtime、四类 HTTP/SSE 适配器、SQLite 会话与恢复、上下文窗口、事件/取消/预算、异步工具注册与发现、精确动作授权和隔离探测均已实现。真实厂商 API smoke 单列待验收。M21–M30 保持规划状态；后续里程碑以实际实现、测试和功能验收为准。
 
 | 阶段 | 范围 | 目标 |
 |---|---|---|
@@ -44,6 +44,6 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 | E3 | M21–M25 | 文件、Shell、Git、MCP、Skills 与 Agent Profiles |
 | E4 | M26–M30 | Worker、子 Agent、SDK/API、EX Pilot 接入、评测与发布 |
 
-M11–M15 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M11-M15-ACCEPTANCE.md)。前十课源码和原有 workflow 保持不变。
+M16–M20 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M16-M20-ACCEPTANCE.md)。M11–M15 的历史验收另行保留。前十课源码和原有 workflow 保持不变。
 
-下一步 M16：SQLite 会话、事件与工具记录、checkpoint 和恢复。当前状态只在内存中；需要先把恢复及未知执行结果语义做清楚，再开放后续文件、Shell 等副作用工具。
+下一步 M21：受限文件读写、目录/代码搜索、局部 patch 和 Diff。必须先接入真正约束工作区访问的执行后端，再开放工具；当前 native callback 不被当作 OS 沙箱，审批不能覆盖隔离缺失。

@@ -17,10 +17,10 @@ def metadata(manifest):
 workspace = metadata(root / "Cargo.toml")
 members = set(workspace["workspace_members"])
 packages = [package for package in workspace["packages"] if package["id"] in members]
-assert len(packages) == 10, "M11-M15 must contain the ten implemented crates"
+assert len(packages) == 12, "M11-M20 must contain the twelve implemented crates"
 assert all("lessons" not in Path(package["manifest_path"]).relative_to(root).parts for package in packages)
 core = next(package for package in packages if package["name"] == "agent-core")
-allowed_core_dependencies = {"agent-protocol", "serde", "tokio", "tokio-util"}
+allowed_core_dependencies = {"agent-protocol", "serde", "tokio", "tokio-util", "uuid"}
 assert {dependency["name"] for dependency in core["dependencies"]} <= allowed_core_dependencies
 core_source = "\n".join(path.read_text() for path in (root / "crates/agent-core/src").glob("*.rs"))
 for forbidden in ["reqwest::", "serde_json::", "std::env", "println!", "eprintln!", "std::io"]:
@@ -30,4 +30,4 @@ for number in range(1, 11):
     data = metadata(lesson / "Cargo.toml")
     assert Path(data["workspace_root"]).resolve() == lesson.resolve(), f"{lesson.name} joined the root workspace"
     assert len(data["workspace_members"]) == 1, f"{lesson.name} lost its standalone Cargo project"
-print("Architecture boundaries passed: 10 engine crates; isolated core; all 10 lessons remain standalone.")
+print("Architecture boundaries passed: 12 engine crates; isolated core; all 10 lessons remain standalone.")

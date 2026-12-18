@@ -5,11 +5,12 @@ members = [
   "crates/agent-provider-mock", "crates/agent-provider-http",
   "crates/agent-provider-openai", "crates/agent-provider-anthropic",
   "crates/agent-provider-chat", "crates/agent-provider-gemini", "crates/agent-cli",
+  "crates/agent-store-sqlite", "crates/agent-policy",
 ]
 exclude = ["lessons/m01", "lessons/m02", "lessons/m03", "lessons/m04", "lessons/m05", "lessons/m06", "lessons/m07", "lessons/m08", "lessons/m09", "lessons/m10"]
 
 [workspace.package]
-version = "0.15.0"
+version = "0.20.0"
 edition = "2021"
 publish = false
 
@@ -23,6 +24,8 @@ agent-provider-openai = { path = "crates/agent-provider-openai" }
 agent-provider-anthropic = { path = "crates/agent-provider-anthropic" }
 agent-provider-chat = { path = "crates/agent-provider-chat" }
 agent-provider-gemini = { path = "crates/agent-provider-gemini" }
+agent-store-sqlite = { path = "crates/agent-store-sqlite" }
+agent-policy = { path = "crates/agent-policy" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "signal", "net", "io-util"] }
@@ -30,3 +33,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls-native-roots", "stream"] }
 url = "2"
 toml = "0.8"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+jsonschema = { version = "0.66.1", default-features = false, features = ["idna"] }

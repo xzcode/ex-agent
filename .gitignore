@@ -3,3 +3,6 @@ target/
 .env.*
 !.env.example
 .DS_Store
+
+# Local private session database directory
+.ex-agent/

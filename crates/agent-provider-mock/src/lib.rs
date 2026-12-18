@@ -2,19 +2,12 @@
 use agent_core::{CancellationToken, ModelEventSink, ModelFuture, ModelProvider};
 use agent_protocol::*;
 use serde_json::json;
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
-    },
-};
+use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
 pub struct MockProvider {
     attempts: Mutex<HashMap<String, u64>>,
 }
-static NEXT_CALL_ID: AtomicU64 = AtomicU64::new(1);
 impl MockProvider {
     pub fn new() -> Self {
         Self::default()
@@ -104,7 +97,7 @@ impl ModelProvider for MockProvider {
                 },
                 replay: None,
             };
-            let id = format!("mock-{}", NEXT_CALL_ID.fetch_add(1, Ordering::Relaxed));
+            let id = format!("mock-{}", uuid::Uuid::new_v4());
             let call = |name: &str, arguments: String| ToolCall {
                 id: id.clone(),
                 name: name.into(),

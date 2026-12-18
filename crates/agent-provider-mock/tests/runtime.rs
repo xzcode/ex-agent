@@ -1,6 +1,6 @@
 use agent_core::{
     CancellationToken, ModelEventSink, ModelFuture, ModelProvider, RunStatus, Runtime,
-    RuntimeConfig, RuntimeEventKind, SwitchPolicy, ToolExecutor,
+    RuntimeConfig, RuntimeEventKind, SwitchPolicy, ToolExecutor, ToolFuture,
 };
 use agent_protocol::*;
 use agent_provider_mock::MockProvider;
@@ -16,12 +16,14 @@ use std::{
 struct RecordingExecutor {
     registry: ToolRegistry,
     calls: Mutex<Vec<ToolCall>>,
+    preparations: Mutex<Vec<ToolCall>>,
 }
 impl RecordingExecutor {
     fn builtins() -> Self {
         Self {
             registry: ToolRegistry::with_builtins(),
             calls: Mutex::new(Vec::new()),
+            preparations: Mutex::new(Vec::new()),
         }
     }
     fn calls(&self) -> Vec<ToolCall> {
@@ -29,12 +31,30 @@ impl RecordingExecutor {
     }
 }
 impl ToolExecutor for RecordingExecutor {
-    fn definitions(&self) -> Vec<ToolDefinition> {
-        self.registry.definitions()
+    fn catalog(&self) -> Vec<ToolDescriptor> {
+        self.registry.catalog()
     }
-    fn execute(&self, call: &ToolCall) -> ToolResult {
-        self.calls.lock().unwrap().push(call.clone());
-        self.registry.execute(call)
+    fn snapshot(&self, names: Option<&[String]>) -> Result<ActiveToolSet, ModelError> {
+        self.registry.snapshot(names)
+    }
+    fn prepare(
+        &self,
+        call: &ToolCall,
+        active: &ActiveToolSet,
+    ) -> Result<PreparedToolCall, ToolResult> {
+        self.preparations.lock().unwrap().push(call.clone());
+        self.registry.prepare(call, active)
+    }
+    fn execute<'a>(
+        &'a self,
+        call: &'a PreparedToolCall,
+        context: &'a ToolExecutionContext,
+        cancellation: &'a CancellationToken,
+    ) -> ToolFuture<'a> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push(call.call.clone());
+            ToolExecutor::execute(&self.registry, call, context, cancellation).await
+        })
     }
 }
 
@@ -160,7 +180,12 @@ async fn invalid_arguments_return_error_feedback_then_recover() {
     assert_eq!(report.stats.tool_attempts, 2);
     assert_eq!(report.stats.tool_failures, 1);
     assert_eq!(report.stats.tool_successes, 1);
-    assert_eq!(executor.calls().len(), 2);
+    assert_eq!(executor.preparations.lock().unwrap().len(), 2);
+    assert_eq!(
+        executor.calls().len(),
+        1,
+        "invalid arguments must fail during prepare without dispatching the tool"
+    );
     let requests = provider.requests.lock().unwrap();
     assert!(
         matches!(requests[1].history.last(),Some(ConversationItem::ToolResult {result}) if result.is_error)
@@ -626,7 +651,7 @@ async fn reset_discards_context_but_preserves_costs_and_allows_fresh_unique_call
             .status,
         RunStatus::Completed
     );
-    runtime.reset_context();
+    runtime.reset_context().unwrap();
     assert!(runtime.history().is_empty());
     assert_eq!(runtime.session_stats().attempts, 3);
     assert_eq!(runtime.session_stats().reported_total_tokens, 90);

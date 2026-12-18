@@ -6,13 +6,9 @@ use agent_core::{CancellationToken, ModelEventSink, ModelFuture, ModelProvider};
 use agent_protocol::*;
 use agent_provider_http::{HttpTransport, SseEvent, StreamControl};
 use serde_json::{json, Map, Value};
-use std::{
-    collections::{HashSet, VecDeque},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::collections::{HashSet, VecDeque};
 
 pub const PROTOCOL_VERSION: &str = "gemini-generate-content-v1beta/1";
-static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(1);
 
 pub struct GeminiProvider {
     transport: HttpTransport,
@@ -273,12 +269,8 @@ impl GeminiStream {
         Self {
             scope: request.replay_scope(PROTOCOL_VERSION),
             // Context can be reset while the Runtime's execution ledger remains.
-            // A per-invocation namespace must not depend on history length.
-            synthetic_prefix: format!(
-                "gemini-{}-{}",
-                request.session_id,
-                NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed)
-            ),
+            // A UUID namespace survives process restarts without ledger collisions.
+            synthetic_prefix: format!("gemini-{}-{}", request.session_id, uuid::Uuid::new_v4()),
             parallel_allowed: request.options.parallel_tool_calls,
             parts: Vec::new(),
             chunks: Vec::new(),

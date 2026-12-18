@@ -9,6 +9,18 @@ max_retries = 2
 parallel_tool_calls = false
 # max_reported_tokens = 10000 # observed usage threshold, not a hard billing cap
 # max_output_tokens = 4096
+model_timeout_ms = 120000
+tool_timeout_ms = 30000
+lease_ttl_ms = 30000
+# run_timeout_ms = 300000 # elapsed wall time includes pauses and process downtime
+# max_tool_calls = 20
+
+[runtime.context]
+# window_tokens = 32000 # conservative estimated planning window, not a tokenizer
+reserve_output_tokens = 1024
+keep_recent_turns = 1
+summary_max_bytes = 16384
+pinned_context = [] # quoted reference data; never a permission grant
 
 [connections.mock]
 provider = "mock"

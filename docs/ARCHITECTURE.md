@@ -1,8 +1,8 @@
-# EX Agent 通用执行引擎架构 v0.2
+# EX Agent 通用执行引擎架构 v0.3
 
-状态：M11–M15 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。设计基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33，规划提交 db30d8f。本文同时包含长期目标，不能把 M16–M30 的设计当作已实现功能。
+状态：M11–M20 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。设计基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33，规划提交 db30d8f。本文同时包含长期目标，不能把 M21–M30 的设计当作已实现功能。
 
-当前落地：protocol/core/mock/tools/CLI 五个基础 crate，加共享 HTTP/SSE 与四个厂商适配器，共十个 crate。统一 loop、强类型事件、有限重试、预算、纯工具校验、provider-scoped replay、配置及运行间切换均已实现。暂未实现 SessionStore、完整 ID 持久化、工具异步化、权限沙箱与外部副作用执行。完整使用及限制见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，证据见 [M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md)。
+当前落地：十二个 crate，包括原有 protocol/core/mock/tools/CLI、共享 HTTP/SSE、四个厂商适配器，以及新增 `agent-store-sqlite` 与 `agent-policy`。Core 端口承载持久化、异步执行、上下文规划、事件订阅与并发准入，具体数据库、文件系统检查、凭据和 UI 留在 adapter。受限文件/Shell 执行器尚未开放；隔离探测成功也不会自动授权。完整使用及限制见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，证据见 [M16-M20-ACCEPTANCE.md](M16-M20-ACCEPTANCE.md)。
 
 ## 1. 产品定位
 
@@ -22,20 +22,18 @@ EX Agent 是 Rust 原生、独立可嵌入的通用 Agent Harness，而非某一
 
 ## 3. 逻辑架构与依赖
 
-```text
-CLI / TUI / SDK / API / EX Pilot
-                 |
-            Agent Core
-   Run / Session / Turn / Step / Loop
-   Policy / Budget / Event / Context / Control
-        |           |           |
-   Model Port    Tool Port    Store Port
-        |           |           |
-     Providers    Executors   Session Store
-  OpenAI/Claude  Native/MCP   SQLite/Files
-  Chat/Gemini    Local/Remote
-                 |
-         Workspace / Sandbox
+```mermaid
+flowchart TD
+    CLI["CLI / 未来 SDK 与 API"] --> Core["Agent Core"]
+    Core --> Models["ModelProvider 端口"]
+    Core --> Tools["ToolExecutor 端口"]
+    Core --> Store["SessionStore 端口"]
+    Models --> Providers["四种 HTTP 适配器与 Mock"]
+    Tools --> Registry["Registry 与活动工具快照"]
+    Registry --> Policy["动作授权与执行检查"]
+    Policy --> Pure["可信纯工具"]
+    Policy --> Restricted["受限操作：当前拒绝"]
+    Store --> SQLite["SQLite / 租约 / CAS"]
 ```
 
 架构依赖规则：protocol 为共享数据模型；core 依赖 protocol，定义 ModelProvider、ToolExecutor、SessionStore、EventSink 等端口（ports）；具体 adapter/工具/存储实现依赖 core 端口，CLI 负责装配，不反向依赖 CLI。Core 不 import reqwest、不构造 OpenAI/Claude wire JSON、不读取 stdin、不直接输出 stdout、不访问 API Key。连接、认证、SSE/HTTP 细节在 provider 内，运行权限在 executor/policy 层。禁止模块依赖环。
@@ -140,3 +138,15 @@ M25 用至少两种 Profile 验证同一个 Core，不复制 Loop。SDK/API 和 
 - 每个里程碑小步提交；重大协议、依赖、安全和兼容决策写明理由。第一阶段仍保留学习价值，第二阶段以工程质量和验收为主。
 
 详细实施路线见 [ENGINE_ROADMAP.md](ENGINE_ROADMAP.md)。
+
+
+## 10. M16–M20 已落实的架构决定
+
+1. **持久化状态先于可见事件。** 用户输入、完整模型响应、工具结果、状态转换及最终报告有明确的原子提交边界。SQLite 的 revision CAS 与租约 epoch 防止旧 Runtime 覆盖新状态。存储失败使当前实例停止执行，必须重新打开权威 checkpoint。
+2. **区分已返回响应、已执行工具和未知结果。** `ModelReturned` 保存完整 `ModelTurn`，`ModelFailed` 保存完整错误；重启后直接消费响应或错误决定，不把失败当作新步骤。退避截止也持久化。工具 intent 与 outcome 分两阶段保存；只有已知结果能够回放给模型。Intent/Unknown 不因预算耗尽被清除，也不自动重新执行。
+3. **区分模型上下文和不可变归档。** 失败任务按既有语义回滚 model-visible history，`UserMessage`、`ModelTurnReceived` 与 `ToolFinished` 事件及工具 journal 保留原始材料。`/reset` 不删除审计。M17 压缩只作用于单次请求副本，原始 replay 与历史不改写。
+4. **取消是一种可恢复暂停。** `RunPaused` 保留当前 checkpoint；`RunFinished` 必须与报告、终态和 checkpoint 清除在同一事务。显式 abandon 产生终止事件；未知受限副作用不能由此跳过。单会话由 Rust 独占借用及数据库租约控制，共享 `RunLimiter` 限制多会话同时运行；同一模型响应中的工具本阶段依次执行。
+5. **描述、活动范围与权限分开。** 发现工具只提供候选；活动快照只决定模型可请求哪些工具；policy 对参数、工具版本、执行身份、环境和能力需求作精确授权。Native Rust 扩展仍属于可信宿主，尚无用于不可信代码或实际副作用的隔离执行器。
+6. **上下文估算不冒充账单。** 基于 UTF-8 序列化字节的保守估算包含 replay 与工具定义；窗口不足时按完整用户回合做带来源的确定性摘录。无法保留用户原文和错误反馈则停止。provider 报告用量、部分已报告用量与未知请求分开统计。
+
+存储 schema 当前为 v1；Runtime event 为 v2，包含 Session/Run/Turn/Step/Attempt 和会话内单调 sequence。API 尚处于 0.x 演进期，异步工具端口和显式返回 Result 的 reset 属于本批接口调整。历史教学代码保持独立。

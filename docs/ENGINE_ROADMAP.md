@@ -1,6 +1,6 @@
 # 通用 Agent 执行引擎实施路线（M11–M30）
 
-状态：M11–M15 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M16–M30 保持规划状态。各阶段不以计划表视为完成；根据真实使用反馈调整，不预设发布时间。详见 [M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md)。
+状态：M11–M20 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M21–M30 保持规划状态。各阶段不以计划表视为完成；根据真实使用反馈调整，不预设发布时间。详见 [M16-M20-ACCEPTANCE.md](M16-M20-ACCEPTANCE.md)；[M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md) 为上一批历史记录。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
@@ -12,7 +12,7 @@
 | M14 | Chat Completions、Base URL、显式兼容选项及模型能力 | 请求/工具/usage fixture、TLS/凭据配置策略、终态与兼容范围通过 | 代码及离线完成；具体服务 live 待验收 |
 | M15 | Gemini；多 provider 配置和运行间显式切换 | Gemini 公共 Runtime 闭环、thoughtSignature 回放、跨 scope 拒绝、切换失败原子性通过 | 代码及离线完成；live 待验收 |
 
-## E2：工程运行时、安全与工具系统（M16–M20）
+## E2：工程运行时、安全与工具系统（M16–M20，代码及离线验收完成）
 
 | 里程碑 | 实现范围 | 验收门槛 |
 |---|---|---|
@@ -21,6 +21,8 @@
 | M18 | 完善 Runtime 状态、事件订阅、取消、超时、重试、资源预算、并发基础 | 可取消模型请求；区分正常结束/拒绝/截断/停止/失败；预算可配置；不将未知用量算零 |
 | M19 | 异步工具接口、Schema 验证、结构化结果、动态 Registry、ActiveToolSet 与按需发现 | 不改 Core 即可注册新工具；不支持的 schema 明示拒绝；未暴露或未授权工具不能执行 |
 | M20 | Permission Policy、审批与 workspace/执行环境边界，隔离能力探测 | 默认最小权限；路径、网络与副作用风险分开控制；隔离不可用时明确拒绝受限操作；越权/注入测试 |
+
+本阶段采用真实 SQLite 与子进程 kill/reopen 验证恢复，模型仍使用 fixture；两种证据独立记录。M20 完成 permission policy、审批、workspace/network 边界与实际 namespace 探测，并在缺少执行后端时拒绝所有受限动作。它不代表文件/Shell 沙箱已经实现。详见 [storage](storage.md)、[context](context.md)、[tools-policy](tools-policy.md)。
 
 ## E3：可用 Agent 能力（M21–M25）
 

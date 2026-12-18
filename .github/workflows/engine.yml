@@ -1,4 +1,4 @@
-name: Engine M11-M15 offline verification
+name: Engine M11-M20 offline verification
 on:
   push:
     paths:
@@ -37,7 +37,7 @@ jobs:
         run: cargo check --workspace --locked
       - name: Check all targets with Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test runtime and raw HTTP provider contracts
+      - name: Test runtime, recovery, policy and raw HTTP contracts
         run: cargo test --workspace --locked
       - name: Demonstrate dependent tools
         run: cargo run --locked -p agent-cli -- --demo --prompt /chain --events
@@ -45,3 +45,10 @@ jobs:
         run: |
           cargo run --locked -p agent-cli -- --demo --prompt /recover
           cargo run --locked -p agent-cli -- --config config.example.toml --check-config
+      - name: Demonstrate durable sessions and read-only inspection
+        run: |
+          cargo run --locked -p agent-cli -- --demo --db .ex-agent/ci.sqlite --session ci --prompt /chain
+          cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --session ci --history
+          cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --session ci --events-after 0
+          cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --list-sessions
+          cargo run --locked -p agent-cli -- --check-environment

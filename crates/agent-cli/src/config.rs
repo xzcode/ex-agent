@@ -7,9 +7,12 @@ use agent_provider_http::{Auth, HttpConfig, HttpTransport};
 use agent_provider_mock::MockProvider;
 use agent_provider_openai::ResponsesProvider;
 use serde::Deserialize;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub default_connection: String,
@@ -191,6 +194,38 @@ impl Config {
     pub fn build_provider(&self, name: &str) -> Result<(ModelRef, Arc<dyn ModelProvider>), String> {
         let connection = self.connections.get(name).ok_or("unknown connection")?;
         connection.validate()?;
+        if connection.provider == ProviderKind::Mock {
+            return self.build_provider_eager(name);
+        }
+        // Read-only CLI commands can inspect a real-provider session without
+        // accessing its credentials. HTTP construction happens at first generate.
+        let offered = match connection.provider {
+            ProviderKind::ChatCompletions => connection.chat.capabilities(),
+            _ => ProviderCapabilities {
+                parallel_tool_calls: true,
+                ..Default::default()
+            },
+        };
+        Ok((
+            ModelRef {
+                provider: connection.provider,
+                connection: name.into(),
+                model: connection.model.clone(),
+            },
+            Arc::new(DeferredProvider {
+                config: self.clone(),
+                name: name.into(),
+                capabilities: narrow_capabilities(offered, connection.capabilities.as_ref()),
+                initialized: OnceLock::new(),
+            }),
+        ))
+    }
+    fn build_provider_eager(
+        &self,
+        name: &str,
+    ) -> Result<(ModelRef, Arc<dyn ModelProvider>), String> {
+        let connection = self.connections.get(name).ok_or("unknown connection")?;
+        connection.validate()?;
         let provider: Arc<dyn ModelProvider> = match connection.provider {
             ProviderKind::Mock => Arc::new(MockProvider::new()),
             kind => {
@@ -251,6 +286,58 @@ impl Config {
             },
             provider,
         ))
+    }
+}
+fn narrow_capabilities(
+    offered: ProviderCapabilities,
+    declared: Option<&ProviderCapabilities>,
+) -> ProviderCapabilities {
+    let Some(declared) = declared else {
+        return offered;
+    };
+    ProviderCapabilities {
+        streaming: offered.streaming && declared.streaming,
+        tools: offered.tools && declared.tools,
+        parallel_tool_calls: offered.parallel_tool_calls && declared.parallel_tool_calls,
+        max_output_tokens: match (offered.max_output_tokens, declared.max_output_tokens) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, other) => other,
+        },
+    }
+}
+struct DeferredProvider {
+    config: Config,
+    name: String,
+    capabilities: ProviderCapabilities,
+    initialized: OnceLock<Result<Arc<dyn ModelProvider>, ModelError>>,
+}
+impl ModelProvider for DeferredProvider {
+    fn capabilities(&self) -> ProviderCapabilities {
+        self.capabilities.clone()
+    }
+    fn generate<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        events: &'a mut ModelEventSink<'_>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            if cancellation.is_cancelled() {
+                return Err(ModelError::cancelled());
+            }
+            self.capabilities.validate(request)?;
+            let provider = self.initialized.get_or_init(|| {
+                self.config
+                    .build_provider_eager(&self.name)
+                    .map(|(_, provider)| provider)
+                    .map_err(|message| ModelError::new(ErrorKind::InvalidRequest, message))
+            });
+            match provider {
+                Ok(provider) => provider.generate(request, cancellation, events).await,
+                Err(error) => Err(error.clone()),
+            }
+        })
     }
 }
 struct LimitedProvider {

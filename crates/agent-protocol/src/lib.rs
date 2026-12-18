@@ -1,6 +1,8 @@
 //! Provider-neutral semantic protocol. Opaque replay belongs to its exact scope.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+mod execution;
+pub use execution::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

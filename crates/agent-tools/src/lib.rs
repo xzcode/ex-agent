@@ -1,177 +1,476 @@
-//! Trusted native pure tools. Files, processes and network actions are deliberately absent.
-use agent_core::ToolExecutor;
-use agent_protocol::{ToolCall, ToolDefinition, ToolResult};
-use serde::{
-    de::{MapAccess, Visitor},
-    Deserialize, Deserializer,
+//! Versioned native tools. Only deterministic pure builtins are installed by default.
+//!
+//! Native implementations are trusted host code, not a sandbox. Discovery returns
+//! candidates; the host explicitly freezes an active set before a model request.
+use agent_core::{CancellationToken, ToolExecutor, ToolFuture};
+use agent_protocol::{
+    AccessRequest, ActiveToolSet, ErrorKind, ModelError, PreparedToolCall, ToolCall,
+    ToolDefinition, ToolDescriptor, ToolEffect, ToolExecutionContext, ToolOutcome,
+    ToolOutcomeStatus, ToolResult,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, RwLock,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+mod schema;
+use schema::{parse_arguments, SchemaValidator};
 
 pub trait PureTool: Send + Sync {
     fn definition(&self) -> ToolDefinition;
     fn execute(&self, arguments: &Value) -> Result<Value, String>;
 }
+
+pub type NativeToolFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Value, NativeToolError>> + Send + 'a>>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativeToolError {
+    Failed(String),
+    Cancelled,
+    /// Execution may have had an external effect; automatic retry is unsafe.
+    Unknown(String),
+}
+
+/// Definitions and requirements are pure metadata operations. A native tool must
+/// accurately declare every external capability. These promises are made by the
+/// trusted host implementation, never by model-generated text.
+pub trait NativeTool: Send + Sync {
+    fn definition(&self) -> ToolDefinition;
+    fn effect(&self) -> ToolEffect;
+    fn parallel_safe(&self) -> bool {
+        false
+    }
+    fn requirements(&self, _arguments: &Value) -> Result<Vec<AccessRequest>, String> {
+        Ok(Vec::new())
+    }
+    fn execute<'a>(
+        &'a self,
+        arguments: &'a Value,
+        context: &'a ToolExecutionContext,
+        cancellation: &'a CancellationToken,
+    ) -> NativeToolFuture<'a>;
+}
+
+struct PureAdapter {
+    tool: Arc<dyn PureTool>,
+}
+impl NativeTool for PureAdapter {
+    fn definition(&self) -> ToolDefinition {
+        self.tool.definition()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Pure
+    }
+    fn parallel_safe(&self) -> bool {
+        true
+    }
+    fn execute<'a>(
+        &'a self,
+        args: &'a Value,
+        _context: &'a ToolExecutionContext,
+        cancellation: &'a CancellationToken,
+    ) -> NativeToolFuture<'a> {
+        Box::pin(async move {
+            if cancellation.is_cancelled() {
+                return Err(NativeToolError::Cancelled);
+            }
+            self.tool.execute(args).map_err(NativeToolError::Failed)
+        })
+    }
+}
+
 struct Entry {
-    definition: ToolDefinition,
-    tool: Box<dyn PureTool>,
+    descriptor: ToolDescriptor,
+    validator: SchemaValidator,
+    tool: Arc<dyn NativeTool>,
+    // Only the three audited builtins have a synchronous compatibility path.
+    builtin: Option<Arc<dyn PureTool>>,
+    revoked: AtomicBool,
+}
+#[derive(Default)]
+struct RegistryState {
+    revision: u64,
+    tools: BTreeMap<String, Arc<Entry>>,
 }
 #[derive(Default)]
 pub struct ToolRegistry {
-    tools: BTreeMap<String, Entry>,
+    state: RwLock<RegistryState>,
 }
+
 impl ToolRegistry {
     pub fn new() -> Self {
         Self::default()
     }
     pub fn with_builtins() -> Self {
-        let mut registry = Self::new();
+        let registry = Self::new();
         for operation in [Operation::Add, Operation::Multiply, Operation::Uppercase] {
+            let tool: Arc<dyn PureTool> = Arc::new(Builtin(operation));
             registry
-                .register(Box::new(Builtin(operation)))
+                .register_entry(Arc::new(PureAdapter { tool: tool.clone() }), Some(tool))
                 .expect("static builtin schema is valid");
         }
         registry
     }
-    pub fn register(&mut self, tool: Box<dyn PureTool>) -> Result<(), String> {
+    /// Registers trusted pure host code. It still uses the permissioned async path.
+    pub fn register(&self, tool: Box<dyn PureTool>) -> Result<(), String> {
+        self.register_entry(
+            Arc::new(PureAdapter {
+                tool: Arc::from(tool),
+            }),
+            None,
+        )
+    }
+    pub fn register_native(&self, tool: Box<dyn NativeTool>) -> Result<(), String> {
+        self.register_entry(Arc::from(tool), None)
+    }
+    fn register_entry(
+        &self,
+        tool: Arc<dyn NativeTool>,
+        builtin: Option<Arc<dyn PureTool>>,
+    ) -> Result<(), String> {
         let definition = tool.definition();
-        if definition.name.is_empty()
-            || definition.name.len() > 64
-            || !definition
-                .name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
-            return Err(
-                "tool name must contain 1–64 ASCII letters, digits, underscores or hyphens".into(),
-            );
-        }
+        validate_name(&definition.name)?;
         if definition.description.trim().is_empty() {
             return Err("tool description is required".into());
         }
-        validate_schema(&definition.input_schema)?;
-        if self.tools.contains_key(&definition.name) {
+        let validator = SchemaValidator::compile(&definition.input_schema)?;
+        let effect = tool.effect();
+        let parallel_safe = tool.parallel_safe();
+        let mut state = self
+            .state
+            .write()
+            .map_err(|_| "tool registry is unavailable")?;
+        if state.tools.contains_key(&definition.name) {
             return Err("tool name already registered".into());
         }
-        self.tools
-            .insert(definition.name.clone(), Entry { definition, tool });
+        let revision = state
+            .revision
+            .checked_add(1)
+            .ok_or("tool registry revision exhausted")?;
+        state.revision = revision;
+        state.tools.insert(
+            definition.name.clone(),
+            Arc::new(Entry {
+                descriptor: ToolDescriptor {
+                    definition,
+                    revision,
+                    effect,
+                    parallel_safe,
+                },
+                validator,
+                tool,
+                builtin,
+                revoked: AtomicBool::new(false),
+            }),
+        );
         Ok(())
     }
-}
-impl ToolExecutor for ToolRegistry {
-    fn definitions(&self) -> Vec<ToolDefinition> {
-        self.tools.values().map(|e| e.definition.clone()).collect()
+    /// Revokes future dispatches. Already dispatched execution is not rolled back.
+    pub fn unregister(&self, name: &str) -> Result<ToolDescriptor, String> {
+        let mut state = self
+            .state
+            .write()
+            .map_err(|_| "tool registry is unavailable")?;
+        if !state.tools.contains_key(name) {
+            return Err("tool is not registered".into());
+        }
+        let revision = state
+            .revision
+            .checked_add(1)
+            .ok_or("tool registry revision exhausted")?;
+        let entry = state
+            .tools
+            .remove(name)
+            .expect("entry checked under exclusive lock");
+        entry.revoked.store(true, Ordering::Release);
+        state.revision = revision;
+        Ok(entry.descriptor.clone())
     }
-    fn execute(&self, call: &ToolCall) -> ToolResult {
+    pub fn revision(&self) -> Result<u64, String> {
+        self.state
+            .read()
+            .map(|state| state.revision)
+            .map_err(|_| "tool registry is unavailable".into())
+    }
+    /// Legacy callers may run only the audited pure builtins synchronously.
+    /// Runtime code must use ToolExecutor's prepare/authorize/async-execute path.
+    pub fn execute(&self, call: &ToolCall) -> ToolResult {
         let result = (|| {
-            let entry = self
-                .tools
-                .get(&call.name)
-                .ok_or_else(|| "tool is not registered".to_owned())?;
-            let mut decoder = serde_json::Deserializer::from_str(&call.arguments);
-            let arguments = StrictArguments::deserialize(&mut decoder)
-                .map_err(|_| "arguments must be a JSON object with unique keys".to_owned())?;
-            decoder
-                .end()
-                .map_err(|_| "arguments contain trailing data".to_owned())?;
-            let arguments = Value::Object(arguments.0.into_iter().collect());
-            validate_arguments(&entry.definition.input_schema, &arguments)?;
-            entry.tool.execute(&arguments)
+            let entry = self.entry(&call.name)?;
+            let builtin = entry
+                .builtin
+                .as_ref()
+                .ok_or("tool requires the async permissioned execution path")?;
+            let args = parse_arguments(&call.arguments)?;
+            entry.validator.validate(&args)?;
+            builtin.execute(&args)
         })();
-        match result {
-            Ok(output) => ToolResult {
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                is_error: false,
-                output,
-            },
-            Err(message) => ToolResult::failure(call, message),
+        result_for(call, result)
+    }
+    fn entry(&self, name: &str) -> Result<Arc<Entry>, String> {
+        self.state
+            .read()
+            .map_err(|_| "tool registry is unavailable")?
+            .tools
+            .get(name)
+            .cloned()
+            .ok_or_else(|| "tool is not registered".into())
+    }
+    fn prepare_entry(
+        call: &ToolCall,
+        entry: &Entry,
+        active_revision: u64,
+    ) -> Result<PreparedToolCall, String> {
+        let arguments = parse_arguments(&call.arguments)?;
+        entry.validator.validate(&arguments)?;
+        let requirements = entry.tool.requirements(&arguments)?;
+        match entry.descriptor.effect {
+            ToolEffect::Pure if !requirements.is_empty() => {
+                return Err("a pure tool cannot request external access".into())
+            }
+            ToolEffect::ReadOnly | ToolEffect::SideEffect if requirements.is_empty() => {
+                return Err("external tool access must be explicitly declared".into())
+            }
+            ToolEffect::ReadOnly
+                if requirements.iter().any(|request| {
+                    matches!(
+                        request,
+                        AccessRequest::WritePath { .. } | AccessRequest::Process { .. }
+                    )
+                }) =>
+            {
+                return Err("read-only tools cannot request writes or processes".into())
+            }
+            _ => {}
         }
+        Ok(PreparedToolCall {
+            call: call.clone(),
+            descriptor: entry.descriptor.clone(),
+            arguments,
+            requirements,
+            active_revision,
+        })
     }
 }
-struct StrictArguments(BTreeMap<String, Value>);
-impl<'de> Deserialize<'de> for StrictArguments {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ObjectVisitor;
-        impl<'de> Visitor<'de> for ObjectVisitor {
-            type Value = StrictArguments;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a JSON object with unique keys")
+
+impl ToolExecutor for ToolRegistry {
+    fn catalog(&self) -> Vec<ToolDescriptor> {
+        self.state
+            .read()
+            .map(|state| {
+                state
+                    .tools
+                    .values()
+                    .map(|entry| entry.descriptor.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    fn snapshot(&self, names: Option<&[String]>) -> Result<ActiveToolSet, ModelError> {
+        let state = self.state.read().map_err(|_| {
+            ModelError::new(ErrorKind::InvalidRequest, "tool registry is unavailable")
+        })?;
+        let tools = match names {
+            None => state
+                .tools
+                .values()
+                .map(|entry| entry.descriptor.clone())
+                .collect(),
+            Some(names) => {
+                let mut seen = BTreeSet::new();
+                names
+                    .iter()
+                    .map(|name| {
+                        if !seen.insert(name) {
+                            return Err(ModelError::new(
+                                ErrorKind::InvalidRequest,
+                                "active tool names must be unique",
+                            ));
+                        }
+                        state
+                            .tools
+                            .get(name)
+                            .map(|entry| entry.descriptor.clone())
+                            .ok_or_else(|| {
+                                ModelError::new(
+                                    ErrorKind::InvalidRequest,
+                                    "active tool is not registered",
+                                )
+                            })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
             }
-            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let mut values = BTreeMap::new();
-                while let Some((key, value)) = map.next_entry::<String, Value>()? {
-                    if values.insert(key, value).is_some() {
-                        return Err(serde::de::Error::custom("duplicate argument key"));
-                    }
+        };
+        Ok(ActiveToolSet {
+            revision: state.revision,
+            tools,
+        })
+    }
+    fn prepare(
+        &self,
+        call: &ToolCall,
+        active: &ActiveToolSet,
+    ) -> Result<PreparedToolCall, ToolResult> {
+        let result = (|| {
+            let mut matches = active
+                .tools
+                .iter()
+                .filter(|descriptor| descriptor.definition.name == call.name);
+            let expected = matches
+                .next()
+                .ok_or("tool is not active for this model request")?;
+            if matches.next().is_some() {
+                return Err("active tool snapshot contains duplicate names".into());
+            }
+            let entry = self.entry(&call.name)?;
+            if &entry.descriptor != expected || expected.revision > active.revision {
+                return Err("tool revision has changed since the active snapshot".into());
+            }
+            Self::prepare_entry(call, &entry, active.revision)
+        })();
+        result.map_err(|message| ToolResult::failure(call, message))
+    }
+    fn execute<'a>(
+        &'a self,
+        prepared: &'a PreparedToolCall,
+        context: &'a ToolExecutionContext,
+        cancellation: &'a CancellationToken,
+    ) -> ToolFuture<'a> {
+        Box::pin(async move {
+            if cancellation.is_cancelled() {
+                return cancelled(&prepared.call, false);
+            }
+            if !context
+                .authorization
+                .matches(prepared, &context.execution, now_ms())
+            {
+                return ToolOutcome::denied(
+                    &prepared.call,
+                    "authorization is absent, mismatched or expired",
+                );
+            }
+            let entry = match self.entry(&prepared.call.name) {
+                Ok(entry) => entry,
+                Err(message) => return ToolOutcome::denied(&prepared.call, message),
+            };
+            if entry.descriptor != prepared.descriptor
+                || entry.descriptor.revision > prepared.active_revision
+            {
+                return ToolOutcome::denied(
+                    &prepared.call,
+                    "prepared tool revision is no longer current",
+                );
+            }
+            // Never trust a deserialized or modified PreparedToolCall's arguments
+            // or requirements. Re-derive the exact action before dispatch.
+            if Self::prepare_entry(&prepared.call, &entry, prepared.active_revision).as_ref()
+                != Ok(prepared)
+            {
+                return ToolOutcome::denied(
+                    &prepared.call,
+                    "prepared action was modified or is no longer valid",
+                );
+            }
+            let side_effect = prepared.descriptor.effect == ToolEffect::SideEffect;
+            let dispatched = AtomicBool::new(false);
+            let execution = async {
+                // This is the dispatch linearization point. Requirements may
+                // have taken time, so recheck revocation and expiry afterwards.
+                if entry.revoked.load(Ordering::Acquire) {
+                    return ToolOutcome::denied(
+                        &prepared.call,
+                        "prepared tool was revoked before dispatch",
+                    );
                 }
-                Ok(StrictArguments(values))
+                if !context
+                    .authorization
+                    .matches(prepared, &context.execution, now_ms())
+                {
+                    return ToolOutcome::denied(
+                        &prepared.call,
+                        "authorization expired before dispatch",
+                    );
+                }
+                dispatched.store(true, Ordering::Relaxed);
+                match entry
+                    .tool
+                    .execute(&prepared.arguments, context, cancellation)
+                    .await
+                {
+                    Ok(output) => ToolOutcome::from_result(result_for(&prepared.call, Ok(output))),
+                    Err(NativeToolError::Failed(message)) => {
+                        ToolOutcome::from_result(ToolResult::failure(&prepared.call, message))
+                    }
+                    Err(NativeToolError::Cancelled) => cancelled(&prepared.call, side_effect),
+                    Err(NativeToolError::Unknown(message)) => ToolOutcome {
+                        status: ToolOutcomeStatus::Unknown,
+                        result: ToolResult::failure(&prepared.call, message),
+                    },
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => cancelled(&prepared.call, side_effect && dispatched.load(Ordering::Relaxed)),
+                result = execution => result,
             }
-        }
-        deserializer.deserialize_map(ObjectVisitor)
+        })
     }
 }
-fn validate_schema(schema: &Value) -> Result<(), String> {
-    let object = schema.as_object().ok_or("schema must be an object")?;
-    if object
-        .keys()
-        .any(|k| !["type", "properties", "required", "additionalProperties"].contains(&k.as_str()))
-        || schema["type"] != "object"
-        || schema["additionalProperties"] != false
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
     {
-        return Err("only strict flat object schemas are supported in M11–M15".into());
-    }
-    let properties = schema["properties"]
-        .as_object()
-        .ok_or("schema properties are required")?;
-    let required = schema["required"]
-        .as_array()
-        .ok_or("schema required array is required")?;
-    let required: std::collections::BTreeSet<_> = required
-        .iter()
-        .map(|v| v.as_str().ok_or("required names must be strings"))
-        .collect::<Result<_, _>>()?;
-    if required.len() != properties.len()
-        || !properties.keys().all(|k| required.contains(k.as_str()))
-        || schema["required"].as_array().unwrap().len() != required.len()
-    {
-        return Err("all properties must be required exactly once".into());
-    }
-    for property in properties.values() {
-        let fields = property
-            .as_object()
-            .ok_or("property schema must be an object")?;
-        if fields
-            .keys()
-            .any(|k| !["type", "description"].contains(&k.as_str()))
-            || !matches!(property["type"].as_str(), Some("integer" | "string"))
-        {
-            return Err("unsupported property schema; only integer/string types and descriptions are supported".into());
-        }
-        if let Some(description) = fields.get("description") {
-            if !description.is_string() {
-                return Err("property description must be a string".into());
-            }
-        }
+        return Err(
+            "tool name must contain 1–64 ASCII letters, digits, underscores or hyphens".into(),
+        );
     }
     Ok(())
 }
-fn validate_arguments(schema: &Value, args: &Value) -> Result<(), String> {
-    let props = schema["properties"].as_object().unwrap();
-    let values = args.as_object().ok_or("arguments must be an object")?;
-    if values.len() != props.len() || values.keys().any(|key| !props.contains_key(key)) {
-        return Err("arguments contain missing or additional fields".into());
-    }
-    for (name, property) in props {
-        let value = &values[name];
-        match property["type"].as_str() {
-            Some("integer") if value.as_i64().is_some() => {}
-            Some("string") if value.is_string() => {}
-            _ => return Err(format!("argument {name} has invalid type or integer range")),
-        }
-    }
-    Ok(())
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(u64::MAX)
 }
+fn result_for(call: &ToolCall, result: Result<Value, String>) -> ToolResult {
+    match result {
+        Ok(output) => ToolResult {
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+            is_error: false,
+            output,
+        },
+        Err(message) => ToolResult::failure(call, message),
+    }
+}
+fn cancelled(call: &ToolCall, may_have_effect: bool) -> ToolOutcome {
+    ToolOutcome {
+        status: if may_have_effect {
+            ToolOutcomeStatus::Unknown
+        } else {
+            ToolOutcomeStatus::Cancelled
+        },
+        result: ToolResult::failure(
+            call,
+            if may_have_effect {
+                "execution cancelled after dispatch; external outcome is unknown"
+            } else {
+                "tool execution cancelled"
+            },
+        ),
+    }
+}
+
 enum Operation {
     Add,
     Multiply,
@@ -180,17 +479,18 @@ enum Operation {
 struct Builtin(Operation);
 impl PureTool for Builtin {
     fn definition(&self) -> ToolDefinition {
+        let integer = json!({"type":"integer","minimum":i64::MIN,"maximum":i64::MAX});
         let (name, description, properties, required) = match self.0 {
             Operation::Add => (
                 "add",
                 "Add two signed 64-bit integers.",
-                json!({"a":{"type":"integer"},"b":{"type":"integer"}}),
+                json!({"a":integer,"b":integer}),
                 json!(["a", "b"]),
             ),
             Operation::Multiply => (
                 "multiply",
                 "Multiply two signed 64-bit integers.",
-                json!({"a":{"type":"integer"},"b":{"type":"integer"}}),
+                json!({"a":integer,"b":integer}),
                 json!(["a", "b"]),
             ),
             Operation::Uppercase => (
@@ -208,12 +508,16 @@ impl PureTool for Builtin {
     }
     fn execute(&self, args: &Value) -> Result<Value, String> {
         match self.0 {
-            Operation::Uppercase => {
-                Ok(json!({"text": args["text"].as_str().unwrap().to_uppercase()}))
-            }
+            Operation::Uppercase => Ok(
+                json!({"text":args["text"].as_str().ok_or("text must be a string")?.to_uppercase()}),
+            ),
             Operation::Add | Operation::Multiply => {
-                let a = args["a"].as_i64().unwrap();
-                let b = args["b"].as_i64().unwrap();
+                let a = args["a"]
+                    .as_i64()
+                    .ok_or("a must be a signed 64-bit integer")?;
+                let b = args["b"]
+                    .as_i64()
+                    .ok_or("b must be a signed 64-bit integer")?;
                 let value = if matches!(self.0, Operation::Add) {
                     a.checked_add(b)
                 } else {
@@ -224,51 +528,6 @@ impl PureTool for Builtin {
         }
     }
 }
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn call(name: &str, args: &str) -> ToolCall {
-        ToolCall {
-            id: "c1".into(),
-            name: name.into(),
-            arguments: args.into(),
-        }
-    }
-    #[test]
-    fn strict_validation_overflow_unknown_and_unicode() {
-        let registry = ToolRegistry::with_builtins();
-        for args in [
-            r#"{"a":1,"a":2,"b":3}"#,
-            r#"{"a":"1","b":2}"#,
-            r#"{"a":1,"b":2,"extra":0}"#,
-            r#"{"a":1}"#,
-            "[]",
-            r#"{"a":9223372036854775807,"b":1}"#,
-        ] {
-            assert!(registry.execute(&call("add", args)).is_error, "{args}");
-        }
-        assert!(registry.execute(&call("shell", "{}")).is_error);
-        assert_eq!(
-            registry
-                .execute(&call("uppercase", r#"{"text":"Straße 你好"}"#))
-                .output["text"],
-            "STRASSE 你好"
-        );
-        assert_eq!(
-            registry
-                .execute(&call("multiply", r#"{"a":300,"b":2}"#))
-                .output["value"],
-            600
-        );
-    }
-    #[test]
-    fn schema_rejects_unsupported_constraints_and_duplicate_registration() {
-        let mut registry = ToolRegistry::with_builtins();
-        assert!(registry
-            .register(Box::new(Builtin(Operation::Add)))
-            .is_err());
-        let mut schema = Builtin(Operation::Add).definition().input_schema;
-        schema["properties"]["a"]["minimum"] = json!(0);
-        assert!(validate_schema(&schema).is_err());
-    }
-}
+mod tests;
