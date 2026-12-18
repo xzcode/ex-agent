@@ -2,6 +2,8 @@
 
 日期：2026-12-18。基线：M25 `529517001f4ba71bf2c553075f209f26ea7fc110`。本批使用 20 个实际 Rust crate；历史 M01–M10 课程源码及教学 workflow 保持独立。
 
+**正式版 [v1.0.0](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0) 已于 2026-12-18 19:09:34（吉隆坡时间）发布。** 发布 tag 精确指向 `c4423a266bc4f71c79863d88d0a5309a65efd2f9`；[该提交 CI](https://github.com/xzcode/ex-agent/actions/runs/50280740340) 的 verify、五个平台 package 和 publish 全部成功。Release 为 `draft=false`、`prerelease=false`，五个压缩包及五个校验文件均已上传；[发布步骤](https://github.com/xzcode/ex-agent/actions/runs/50280740340/job/155093076794) 实际重新下载并核对全部 10 个附件。另将五个平台打包回执与 Release API 的 SHA-256、字节数逐项比较，5/5 相同。M30 的工程、独立 OpenAI 真实验收及正式版发布门禁均已闭合。
+
 候选版 [v1.0.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0-rc.1) 已发布，准确源码为 `2f7bcac0080d977969c762221d66d91123ab9249`。[同提交 CI](https://github.com/xzcode/ex-agent/actions/runs/50272157153) 的完整 verify、五个平台 package、publish 全部成功；五个压缩包及五个 SHA-256 文件均已发布并重新下载验证。随后同一实现通过了 OpenAI Responses / `gpt-6-luna` 的独立真实模型验收，正式版版本提升为 **1.0.0**；完整结果保存在 [M30-LIVE-ACCEPTANCE.json](M30-LIVE-ACCEPTANCE.json)。正式版自己的五平台产物仍由发布门禁重新构建并核对，不能把 RC 附件重命名当作正式版。
 
 ## 实现与证据
