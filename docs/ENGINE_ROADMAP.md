@@ -1,13 +1,13 @@
 # 通用 Agent 执行引擎实施路线（M11–M30）
 
-状态：M11–M30 工程实现已落地，当前证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)。本机完整工程测试 229 项通过；真实模型、EX Pilot 跨语言联调和各平台构建分别记录。稳定发布必须满足 [发布门禁](RELEASE.md)，未完成的外部验收不能由 mock 代替。M11–M25 验收记录作为历史保留。
+状态：M11–M30 工程实现已落地，OpenAI Responses / `gpt-6-luna` 的 Basic、Coding、Office 独立真实验收全部通过，版本提升为 1.0.0。当前证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)。本机完整工程测试 229 项通过；真实模型、EX Pilot 跨语言联调和各平台构建分别记录。稳定发布必须满足 [发布门禁](RELEASE.md)，其他 provider 或模型未完成的外部验收不能由 mock 代替。M11–M25 验收记录作为历史保留。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
 | 里程碑 | 实现范围 | 本轮验收 | 状态 |
 |---|---|---|---|
 | M11 | 根 Cargo workspace、protocol/core 端口、mock、native pure tools、CLI；迁移基础运行行为 | 编译、依赖隔离、10 课独立 workspace、多步计算、错误反馈、上限/取消/去重通过 | 代码及离线完成 |
-| M12 | OpenAI Responses、共享 SSE、规范化事件与完整 replay、错误/usage/能力 | fixture 和真实本机 HTTP 工具闭环通过；局部 done 不执行工具、reasoning/phase 保留 | 代码及离线完成；live 待验收 |
+| M12 | OpenAI Responses、共享 SSE、规范化事件与完整 replay、错误/usage/能力 | fixture 和真实本机 HTTP 工具闭环通过；局部 done 不执行工具、reasoning/phase 保留 | 代码及离线完成；`gpt-6-luna` 真实三类任务通过 |
 | M13 | Claude Messages、block 累积、tool_result、thinking/signature、stop_reason | 公共 Runtime 工具闭环通过；签名与原始内容保序，拒绝/截断/断流不执行工具 | 代码及离线完成；live 待验收 |
 | M14 | Chat Completions、Base URL、显式兼容选项及模型能力 | 请求/工具/usage fixture、TLS/凭据配置策略、终态与兼容范围通过 | 代码及离线完成；具体服务 live 待验收 |
 | M15 | Gemini；多 provider 配置和运行间显式切换 | Gemini 公共 Runtime 闭环、thoughtSignature 回放、跨 scope 拒绝、切换失败原子性通过 | 代码及离线完成；live 待验收 |

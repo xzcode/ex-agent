@@ -56,13 +56,13 @@ API 详见 [api.md](api.md)，Worker 详见 [workers.md](workers.md)，嵌入式
 在 Linux 执行主机创建仓库和 workspace 之外的私有凭据文件，权限设为 0600。文件按 `KEY=value` 读取，不作为 Shell 脚本执行：
 
 ```dotenv
-EX_AGENT_PROVIDER=chat_completions
-EX_AGENT_BASE_URL=https://YOUR_PROVIDER_HOST/v1/
-EX_AGENT_MODEL=YOUR_MODEL_ID
+EX_AGENT_PROVIDER=openai_responses
+EX_AGENT_BASE_URL=https://api.openai.com/v1/
+EX_AGENT_MODEL=gpt-6-luna
 EX_AGENT_API_KEY=YOUR_PRIVATE_KEY
 ```
 
-Provider 也可以使用 `openai_responses`、`anthropic` 或 `gemini`，地址必须对应实际协议。确认账号、模型及测试费用后，在待验收的确切 Git commit 上构建服务，并运行：
+以上为已完成本批真实验收的 OpenAI Responses 配置；模型仍需在自己的账号中可用。使用 Chat Completions 兼容服务时，Provider 改为 `chat_completions` 并填写该服务的实际 API 基础地址；其他协议可使用 `anthropic` 或 `gemini`，地址必须对应实际协议。确认账号、模型及测试费用后，在待验收的确切 Git commit 上构建服务，并运行：
 
 ```sh
 cargo build --locked -p agent-service
@@ -78,3 +78,5 @@ python3 scripts/live_acceptance.py --service-binary target/debug/ex-agent-servic
 脚本只输出脱敏报告，原始事件、服务日志和模型资料留在私有目录。发布前把实际通过的脱敏记录保存为 `docs/M30-LIVE-ACCEPTANCE.json` 并审阅；不要提交凭据、原始日志或服务数据库。
 
 标准托管 runner 的架构依据：[GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。发布命令语义依据：[gh release create](https://cli.github.com/manual/gh_release_create)。
+
+OpenAI 官方地址与请求格式依据：[Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)；模型工具调用的协议范围依据：[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)。

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "checks": {
+    "basic": {
+      "status": "passed",
+      "model_requests": 3,
+      "tool_calls": 2,
+      "tool_results": 2,
+      "model_read_tool_feedback": true
+    },
+    "coding": {
+      "status": "passed",
+      "model_requests": 5,
+      "tool_calls": 4,
+      "tool_results": 4,
+      "test_failed_before_fix": true,
+      "test_passed_after_fix": true,
+      "test_file_unchanged": true,
+      "isolation_backend": "linux-namespaces-chroot-seccomp-v1",
+      "artifacts": {
+        "calc.py": {
+          "sha256": "ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772",
+          "bytes": 32
+        },
+        "test_calc.py": {
+          "sha256": "f833cccfb3a6ba9edfa77f608796af704b0f076799c0f9382004286d1268b79a",
+          "bytes": 146
+        }
+      }
+    },
+    "office": {
+      "status": "passed",
+      "model_requests": 6,
+      "tool_calls": 5,
+      "tool_results": 5,
+      "independent_total": 300,
+      "artifacts": {
+        "report.md": {
+          "sha256": "9ebbdfd0610390351e2ff76bc0807db793732e546263fe55a2a3ec19710f8486",
+          "bytes": 64
+        },
+        "sales.csv": {
+          "sha256": "252a02d80c46f5096dc243e780c2574a15a4d592eecefcbd87fcc57b7c2b2c4f",
+          "bytes": 36
+        }
+      }
+    }
+  },
+  "tested_commit": "2f7bcac0080d977969c762221d66d91123ab9249",
+  "source_fingerprint": "62f5926c0e73b6edc407f6125b3433fe594769b859ee4cb36793e465280066de",
+  "service_binary_sha256": "93badee518c597114e281f546b0d9a640e87f24530836533cc19c26c29fe9d1b",
+  "provider": "openai_responses",
+  "model": "gpt-6-luna",
+  "cleanup_confirmed": true,
+  "credentials_complete": true
+}

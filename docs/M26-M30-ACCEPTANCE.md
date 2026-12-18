@@ -2,7 +2,7 @@
 
 日期：2026-12-18。基线：M25 `529517001f4ba71bf2c553075f209f26ea7fc110`。本批使用 20 个实际 Rust crate；历史 M01–M10 课程源码及教学 workflow 保持独立。
 
-候选版 [v1.0.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0-rc.1) 已发布，准确源码为 `2f7bcac0080d977969c762221d66d91123ab9249`。[同提交 CI](https://github.com/xzcode/ex-agent/actions/runs/50272157153) 的完整 verify、五个平台 package、publish 全部成功；五个压缩包及五个 SHA-256 文件均已发布并重新下载验证。真实模型验收仍单独等待完整测试连接，不能由这次工程及发布结果代替。
+候选版 [v1.0.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0-rc.1) 已发布，准确源码为 `2f7bcac0080d977969c762221d66d91123ab9249`。[同提交 CI](https://github.com/xzcode/ex-agent/actions/runs/50272157153) 的完整 verify、五个平台 package、publish 全部成功；五个压缩包及五个 SHA-256 文件均已发布并重新下载验证。随后同一实现通过了 OpenAI Responses / `gpt-6-luna` 的独立真实模型验收，正式版版本提升为 **1.0.0**；完整结果保存在 [M30-LIVE-ACCEPTANCE.json](M30-LIVE-ACCEPTANCE.json)。正式版自己的五平台产物仍由发布门禁重新构建并核对，不能把 RC 附件重命名当作正式版。
 
 ## 实现与证据
 
@@ -12,7 +12,7 @@
 | M27 | `agent-scheduler`，通过 SDK 公开 | 独立 Runtime 子会话；依赖数据汇总；并发峰值与独占锁；工具/预算拒绝；实际 SQLite 租约替代后旧权限失效；真实写入后结果丢失跨重启仍封锁 |
 | M28 | `agent-host`、`agent-sdk`、`agent-service`，HTTP v1 | 真实 HTTP 与 SQLite 幂等/重启/事件 cursor；精确审批前零写入；冻结资料；同资源 409；API→Worker 真实文件；丢失 acknowledgement 后 Unknown 和 shutdown 清理失败 |
 | M29 | CLI `--worker`/`--version`/`/status`、EX Pilot `ex-agent-api` Runtime | CLI 20 项回归；Pilot 477 项 Java、40 项完整浏览器、18 组 packaged smoke、6 组实际 Rust/Java/browser 链路通过 |
-| M30 | 五个平台发布矩阵、压缩包 manifest/SHA、发布脚本、部署/运维/支持文档 | 同提交五平台实际原生构建、测试、打包与 RC 发布全通过；稳定发布另需真实模型验收 |
+| M30 | 五个平台发布矩阵、压缩包 manifest/SHA、发布脚本、部署/运维/支持文档 | 同提交五平台原生构建、测试、打包与 RC 发布全通过；独立 OpenAI Responses 三类任务真实验收通过，正式版按同提交门禁发布 |
 
 本机完整 `cargo test --workspace --offline`：**229 passed，0 failed，0 ignored**。其中新增 Worker 6 项、Scheduler 9 项、API 6 项，原有配置测试从 CLI 移入 host。模型决定来自可控 mock/loopback HTTP fixture；文件、隔离进程、数据库、HTTP 和独立服务重启都真实执行。这些证据不能代替真实厂商模型行为。
 
@@ -46,7 +46,22 @@ ARM64 的 23 项为独立原生平台执行的已有集成测试，不叠加成�
 
 ## 真实模型验收
 
-真实模型测试必须使用用户明确提供的测试连接和私有凭据文件；不从其他项目猜测或读取秘密，不把测试 key 提交仓库。当前准备了单独的 API 服务验收入口，结果另行记入 `M30-LIVE-ACCEPTANCE.json`。未写入通过证据前，版本保持 RC，发布脚本拒绝稳定版。
+2026-12-18，使用用户明确授权的 OpenAI 官方连接和 `gpt-6-luna`，经现有 `openai_responses` 适配器、实际 HTTP API v1 和 Linux 隔离执行器完成独立验收。没有修改 Rust 或验收脚本，也没有放宽审批或产物条件。
+
+| 验收 | 模型请求 / 响应 | 工具调用 | 实际结果 |
+|---|---:|---:|---|
+| Basic | 3 / 3 | 2 | `add(100,200)` 的结果返回模型后，下一轮再提出 `multiply(300,2)`，最终为 600 |
+| Coding | 5 / 5 | 4 | 真实隔离 Python 测试先失败，读取源码 SHA 后只写 `calc.py`，同一测试随后通过；测试文件 SHA 未变 |
+| Office | 6 / 6 | 5 | 实际生成 `report.md`、`sales.csv`，从磁盘独立读回并确认金额总和 300 |
+| 合计 | 14 / 14 | 11 | 0 次模型错误，5 次精确副作用审批，三个会话均完成 |
+
+最终确认 `cleanup_confirmed=true`、未决工具 intent 为 0、存活服务和验收进程均为 0。临时执行主机上的测试凭据已删除，原始审计、报告和产物保留在私有任务目录。仓库只保存允许公开的报告字段，不含密钥、请求头、原始模型内容或私有状态路径。
+
+真实受测源码和二进制均来自 `2f7bcac0080d977969c762221d66d91123ab9249`。实际 service SHA-256 为 `93badee518c597114e281f546b0d9a640e87f24530836533cc19c26c29fe9d1b`；[官方 Linux x64 RC 归档](https://github.com/xzcode/ex-agent/releases/download/v1.0.0-rc.1/ex-agent-1.0.0-rc.1-x86_64-unknown-linux-gnu.tar.gz) 的 SHA-256 为 `eb64c214d6babf1849e1437523e1d334a124df8401b4012413bb6b461a25b6e9`。服务版本及实际 Linux namespace/chroot/seccomp 能力均在执行主机验证通过。
+
+发布版本从 RC 提升为 1.0.0 时，只同步本工作区及对应锁文件版本；执行源码与验收器指纹仍为 `62f5926c0e73b6edc407f6125b3433fe594769b859ee4cb36793e465280066de`。历史受测提交、报告指纹和正式版当前源码由原有门禁同时核对。打包 job 获取完整 Git 历史，以实际读取报告指向的历史源码。
+
+首次主机的网络尝试在到达官方 API 前发生 TCP 连接超时，未收到模型响应、未产生工具 intent；失败报告和暂停状态保留，没有重放。上述通过结果来自另一个可正常连接官方 API 的独立执行环境和全新会话，不将网络失败改写成成功。此次只验证 Responses / `gpt-6-luna`，不据此宣称 Chat Completions、Claude、Gemini 或其他模型已通过 live。
 
 ## 保留的范围与限制
 

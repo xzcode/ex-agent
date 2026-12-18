@@ -2,7 +2,7 @@
 
 A Rust-native, general-purpose Agent Harness, developed from first principles.
 
-**Status:** M11–M30 engineering implementation is available in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline builds five native controller targets; execution Workers currently require Linux. Live model acceptance is recorded separately and must pass before a stable release. M01–M10 remain standalone and unchanged.
+**Status:** M11–M30 is implemented in a 20-crate Rust workspace. The **1.0.0** release promotes the implementation independently verified on OpenAI Responses / `gpt-6-luna`. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline builds five native controller targets; execution Workers currently require Linux. The [live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office, with verified tool feedback, an actual failing-then-passing code test, and independently checked files. Other providers and models retain their separately documented verification status. M01–M10 remain standalone and unchanged.
 
 ## Run the engine
 

@@ -1,6 +1,6 @@
 # EX Agent 引擎使用与实现说明（M11–M30）
 
-当前发布候选版本为 **1.0.0-rc.1**。根目录包含二十个 Rust crate；M01–M10 仍是独立教学项目。Basic 模式保留三个纯工具；Coding/Office 增加受限工作区访问、隔离 Shell/PTY/Git、项目/Skill 资料及真实产物工具。MCP、Local/Remote Worker、子 Agent 调度、Rust SDK 和 HTTP API 通过同一 Runtime 接入。当前验收证据和真实模型验证状态见 [M26–M30 验收记录](M26-M30-ACCEPTANCE.md)。
+当前版本为 **1.0.0**。OpenAI Responses / `gpt-6-luna` 已通过独立真实模型验收，具体证据和支持范围见 [M26–M30 验收记录](M26-M30-ACCEPTANCE.md)。根目录包含二十个 Rust crate；M01–M10 仍是独立教学项目。Basic 模式保留三个纯工具；Coding/Office 增加受限工作区访问、隔离 Shell/PTY/Git、项目/Skill 资料及真实产物工具。MCP、Local/Remote Worker、子 Agent 调度、Rust SDK 和 HTTP API 通过同一 Runtime 接入。
 
 本地文件及进程执行要求 Linux 隔离后端；macOS/Windows 可运行控制端并连接已配置的 Linux Remote Worker。安装包、服务配置与兼容边界见 [发布与部署说明](RELEASE.md)。
 

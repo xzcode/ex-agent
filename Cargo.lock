@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agent-cli"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-executor-local",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "agent-core"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-protocol",
  "serde",
@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "agent-executor-local"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-policy",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "agent-host"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-executor-local",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "agent-mcp"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-executor-local",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "agent-policy"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "agent-profiles"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-executor-local",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "agent-protocol"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-anthropic"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-chat"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-gemini"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-http"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-mock"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-policy",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "agent-provider-openai"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "agent-scheduler"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-policy",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "agent-sdk"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-host",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "agent-service"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-sdk",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "agent-store-sqlite"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "agent-tools"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-protocol",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "agent-worker"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "agent-core",
  "agent-executor-local",
