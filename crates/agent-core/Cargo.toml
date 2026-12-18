@@ -1,0 +1,10 @@
+[package]
+name = "agent-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[dependencies]
+agent-protocol.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true

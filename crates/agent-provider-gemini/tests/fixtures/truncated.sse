@@ -1,0 +1,2 @@
+data: {"responseId":"fixture-gemini-truncated","candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"name":"add","args":{"a":1,"b":2}}}]}}]}
+

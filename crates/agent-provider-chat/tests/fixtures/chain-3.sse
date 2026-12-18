@@ -1,0 +1,10 @@
+data: {"id":"chat_fixture_3","choices":[{"index":0,"delta":{"role":"assistant","content":"结果是 "},"finish_reason":null}]}
+
+data: {"id":"chat_fixture_3","choices":[{"index":0,"delta":{"content":"600。"},"finish_reason":null}]}
+
+data: {"id":"chat_fixture_3","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chat_fixture_3","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+
+data: [DONE]
+

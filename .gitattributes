@@ -1,0 +1,2 @@
+# Empty lines terminate real SSE frames; final blank lines are protocol data.
+*.sse whitespace=-blank-at-eof

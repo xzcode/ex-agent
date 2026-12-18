@@ -1,0 +1,10 @@
+data: {"type":"response.created","response":{"id":"resp_fixture_3","status":"in_progress"}}
+
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_3","content_index":0,"delta":"结果是 "}
+
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_3","content_index":0,"delta":"600。"}
+
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_fixture_3","type":"message","role":"assistant","status":"completed","phase":"final_answer","content":[{"type":"output_text","text":"结果是 600。","annotations":[]}]}}
+
+data: {"type":"response.completed","response":{"id":"resp_fixture_3","status":"completed","output":[{"id":"msg_fixture_3","type":"message","role":"assistant","status":"completed","phase":"final_answer","content":[{"type":"output_text","text":"结果是 600。","annotations":[]}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"input_tokens_details":{"cached_tokens":2},"output_tokens_details":{"reasoning_tokens":1}}}}
+

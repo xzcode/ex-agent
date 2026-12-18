@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/agent-protocol", "crates/agent-core", "crates/agent-tools",
+  "crates/agent-provider-mock", "crates/agent-provider-http",
+  "crates/agent-provider-openai", "crates/agent-provider-anthropic",
+  "crates/agent-provider-chat", "crates/agent-provider-gemini", "crates/agent-cli",
+]
+exclude = ["lessons/m01", "lessons/m02", "lessons/m03", "lessons/m04", "lessons/m05", "lessons/m06", "lessons/m07", "lessons/m08", "lessons/m09", "lessons/m10"]
+
+[workspace.package]
+version = "0.15.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+agent-protocol = { path = "crates/agent-protocol" }
+agent-core = { path = "crates/agent-core" }
+agent-tools = { path = "crates/agent-tools" }
+agent-provider-mock = { path = "crates/agent-provider-mock" }
+agent-provider-http = { path = "crates/agent-provider-http" }
+agent-provider-openai = { path = "crates/agent-provider-openai" }
+agent-provider-anthropic = { path = "crates/agent-provider-anthropic" }
+agent-provider-chat = { path = "crates/agent-provider-chat" }
+agent-provider-gemini = { path = "crates/agent-provider-gemini" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "signal", "net", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls-native-roots", "stream"] }
+url = "2"
+toml = "0.8"

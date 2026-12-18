@@ -1,0 +1,6 @@
+data: {"responseId":"fixture-gemini-final","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"结果是 "}]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":2,"totalTokenCount":32}}
+
+data: {"responseId":"fixture-gemini-final","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"300"}]}}]}
+
+data: {"responseId":"fixture-gemini-final","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"","thoughtSignature":"fixture-empty-text-signature-not-real"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":4,"thoughtsTokenCount":2,"totalTokenCount":36}}
+

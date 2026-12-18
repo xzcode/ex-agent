@@ -1,0 +1,47 @@
+name: Engine M11-M15 offline verification
+on:
+  push:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'config.example.toml'
+      - 'crates/**'
+      - 'scripts/check_architecture.py'
+      - '.github/workflows/engine.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'config.example.toml'
+      - 'crates/**'
+      - 'scripts/check_architecture.py'
+      - '.github/workflows/engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust tools
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Check architecture and standalone lesson boundaries
+        run: python3 scripts/check_architecture.py
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Compile workspace
+        run: cargo check --workspace --locked
+      - name: Check all targets with Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test runtime and raw HTTP provider contracts
+        run: cargo test --workspace --locked
+      - name: Demonstrate dependent tools
+        run: cargo run --locked -p agent-cli -- --demo --prompt /chain --events
+      - name: Demonstrate error feedback and validate configuration
+        run: |
+          cargo run --locked -p agent-cli -- --demo --prompt /recover
+          cargo run --locked -p agent-cli -- --config config.example.toml --check-config

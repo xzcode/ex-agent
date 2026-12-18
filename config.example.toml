@@ -1,0 +1,63 @@
+# Copy to a private file and set real model IDs from your provider account.
+# Credentials belong in environment variables, never in this file.
+default_connection = "mock"
+instructions = "Use available tools when needed. Explain failures accurately."
+
+[runtime]
+max_attempts = 12
+max_retries = 2
+parallel_tool_calls = false
+# max_reported_tokens = 10000 # observed usage threshold, not a hard billing cap
+# max_output_tokens = 4096
+
+[connections.mock]
+provider = "mock"
+model = "deterministic"
+
+[connections.openai]
+provider = "openai_responses"
+model = "YOUR_OPENAI_MODEL"
+[connections.openai.http]
+base_url = "https://api.openai.com/v1/"
+api_key_env = "OPENAI_API_KEY"
+
+[connections.claude]
+provider = "anthropic"
+model = "YOUR_CLAUDE_MODEL"
+api_version = "2026-10-21"
+[connections.claude.http]
+base_url = "https://api.anthropic.com/v1/"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[connections.compatible]
+provider = "chat_completions"
+model = "YOUR_COMPATIBLE_MODEL"
+[connections.compatible.http]
+base_url = "https://YOUR_PROVIDER_HOST/v1/"
+api_key_env = "COMPATIBLE_API_KEY"
+[connections.compatible.chat]
+# Explicit compatibility profile; change only to match that server's contract.
+include_usage = true
+send_store = false
+strict_tools = false
+send_parallel_tool_calls = false
+parallel_tool_calls = false
+require_done = true
+max_tokens_field = "max_tokens"
+reasoning_content = false
+
+[connections.gemini]
+provider = "gemini"
+model = "YOUR_GEMINI_MODEL"
+[connections.gemini.http]
+base_url = "https://generativelanguage.googleapis.com/v1beta/"
+api_key_env = "GEMINI_API_KEY"
+
+# Local Chat Completions example (explicit HTTP exception; no external hosts):
+# [connections.local]
+# provider = "chat_completions"
+# model = "YOUR_LOCAL_MODEL"
+# unauthenticated = true
+# [connections.local.http]
+# base_url = "http://127.0.0.1:1234/v1/"
+# allow_insecure_localhost = true

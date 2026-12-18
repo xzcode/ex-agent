@@ -1,6 +1,8 @@
-# EX Agent 通用执行引擎架构 v0.1（设计提案）
+# EX Agent 通用执行引擎架构 v0.2
 
-状态：设计阶段，尚未实现。基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33。前十课代码和离线测试通过，真实模型 API 未独立验证。用户已确认继续进入规划。
+状态：M11–M15 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。设计基线：M10 / 769fd6550c3d0bb356ebc9ae8e90419b29ec0f33，规划提交 db30d8f。本文同时包含长期目标，不能把 M16–M30 的设计当作已实现功能。
+
+当前落地：protocol/core/mock/tools/CLI 五个基础 crate，加共享 HTTP/SSE 与四个厂商适配器，共十个 crate。统一 loop、强类型事件、有限重试、预算、纯工具校验、provider-scoped replay、配置及运行间切换均已实现。暂未实现 SessionStore、完整 ID 持久化、工具异步化、权限沙箱与外部副作用执行。完整使用及限制见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，证据见 [M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md)。
 
 ## 1. 产品定位
 

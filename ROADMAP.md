@@ -35,7 +35,7 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 
 架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
 
-当前：架构规划。M11–M30 尚未开始开发；后续里程碑以实际实现、测试和功能验收为准，不以计划表视为完成。
+当前：M11–M15 代码与离线工程验收完成。统一 Runtime、工具、四类 HTTP/SSE 适配器、连接配置与安全切换已实现。真实厂商 API smoke 单列待验收。M16–M30 尚未开发；后续里程碑以实际实现、测试和功能验收为准。
 
 | 阶段 | 范围 | 目标 |
 |---|---|---|
@@ -44,4 +44,6 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 | E3 | M21–M25 | 文件、Shell、Git、MCP、Skills 与 Agent Profiles |
 | E4 | M26–M30 | Worker、子 Agent、SDK/API、EX Pilot 接入、评测与发布 |
 
-下一步 M11：从 M10 提取最小可运行工程骨架，以 mock provider 和本地纯计算工具验证依赖边界；M12 接入真实 OpenAI Adapter 并进行真实 API 验证（需合法可用的 API 凭据，无法取得时明确标为未验收）。
+M11–M15 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M11-M15-ACCEPTANCE.md)。前十课源码和原有 workflow 保持不变。
+
+下一步 M16：SQLite 会话、事件与工具记录、checkpoint 和恢复。当前状态只在内存中；需要先把恢复及未知执行结果语义做清楚，再开放后续文件、Shell 等副作用工具。

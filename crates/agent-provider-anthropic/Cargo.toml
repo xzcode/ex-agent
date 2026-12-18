@@ -1,0 +1,15 @@
+[package]
+name = "agent-provider-anthropic"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+agent-core.workspace = true
+agent-protocol.workspace = true
+agent-provider-http.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+agent-tools.workspace = true
+tokio.workspace = true

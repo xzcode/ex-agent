@@ -1,0 +1,6 @@
+data: {"responseId":"fixture-gemini-tool","modelVersion":"fixture-model","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"Use the arithmetic tool.","thought":true}]}}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":0,"thoughtsTokenCount":3,"totalTokenCount":15}}
+
+data: {"responseId":"fixture-gemini-tool","candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"id":"call_gemini_add","name":"add","args":{"a":100,"b":200}},"thoughtSignature":"fixture-opaque-signature-not-real","partMetadata":{"fixture":"preserve"}}]}}]}
+
+data: {"responseId":"fixture-gemini-tool","candidates":[{"index":0,"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":12,"cachedContentTokenCount":4,"candidatesTokenCount":8,"thoughtsTokenCount":3,"totalTokenCount":23}}
+

@@ -1,16 +1,16 @@
 # 通用 Agent 执行引擎实施路线（M11–M30）
 
-状态：规划，未开始开发。基线 M10 已完成代码及离线验证；真实 API 未独立验证。M11–M30 是建议的实施顺序，不等于当前已实现功能。根据真实使用反馈可调整，不预设发布时间。
+状态：M11–M15 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M16–M30 保持规划状态。各阶段不以计划表视为完成；根据真实使用反馈调整，不预设发布时间。详见 [M11-M15-ACCEPTANCE.md](M11-M15-ACCEPTANCE.md)。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
-| 里程碑 | 实现范围 | 验收门槛 |
-|---|---|---|
-| M11 | 根 Cargo workspace、protocol/core 端口、mock provider、native tools、CLI 装配；迁移 M10 基础运行行为 | 根 workspace 编译；mock 完成多步计算、错误反馈和上限停止；core 无厂商 HTTP/JSON、无 stdout、无 API Key；历史课程不变 |
-| M12 | OpenAI Responses adapter、通用 SSE decoder、规范化事件与完整 replay、错误/usage/能力映射 | 契约 fixture 及离线闭环通过；使用合法凭据进行真实 SSE + 工具反馈 smoke，未取得凭据则 live 单列待验收 |
-| M13 | Claude Messages adapter、content block 累积、tool_result、thinking/signature 和 stop_reason | 同一核心程序在两种 adapter 的 fixture 下执行相同工具；各自原始 replay 保留；有凭据时验证 live |
-| M14 | OpenAI-compatible Chat Completions adapter、Base URL/连接配置、模型能力管理 | 文本与工具协议适配；认证不泄漏、endpoint 及 TLS 验证、兼容能力明确；不假设全部第三方兼容实现一致 |
-| M15 | Gemini adapter；多 provider 配置与显式切换边界 | 同一 Runtime 适配多个模型；不直接跨厂商传原始 replay；有凭据时各自 live smoke |
+| 里程碑 | 实现范围 | 本轮验收 | 状态 |
+|---|---|---|---|
+| M11 | 根 Cargo workspace、protocol/core 端口、mock、native pure tools、CLI；迁移基础运行行为 | 编译、依赖隔离、10 课独立 workspace、多步计算、错误反馈、上限/取消/去重通过 | 代码及离线完成 |
+| M12 | OpenAI Responses、共享 SSE、规范化事件与完整 replay、错误/usage/能力 | fixture 和真实本机 HTTP 工具闭环通过；局部 done 不执行工具、reasoning/phase 保留 | 代码及离线完成；live 待验收 |
+| M13 | Claude Messages、block 累积、tool_result、thinking/signature、stop_reason | 公共 Runtime 工具闭环通过；签名与原始内容保序，拒绝/截断/断流不执行工具 | 代码及离线完成；live 待验收 |
+| M14 | Chat Completions、Base URL、显式兼容选项及模型能力 | 请求/工具/usage fixture、TLS/凭据配置策略、终态与兼容范围通过 | 代码及离线完成；具体服务 live 待验收 |
+| M15 | Gemini；多 provider 配置和运行间显式切换 | Gemini 公共 Runtime 闭环、thoughtSignature 回放、跨 scope 拒绝、切换失败原子性通过 | 代码及离线完成；live 待验收 |
 
 ## E2：工程运行时、安全与工具系统（M16–M20）
 
@@ -42,7 +42,7 @@
 | M29 | CLI/TUI 打磨、EX Pilot 接入（通过公开 SDK/API） | 独立 CLI 和 EX Pilot 原生引擎入口均可使用，具体 EX Pilot 集成以其仓库协作为准 |
 | M30 | 综合评测、跨平台构建、发布与运维文档 | 关键安全、恢复、编程/办公链路真实验收；明确支持平台和 provider；达到门槛后发布 v1.0 |
 
-## M11 第一批实施边界
+## M11 第一批实施边界（已执行）
 
 1. 冻结前十课独立目录及现有 CI；根工作区开始独立演进。
 2. 创建协议数据类型（ID、ModelRequest、ModelTurn、ModelEvent、ToolCall、ToolResult、Usage、StopReason、ModelError），以及 core 端口。先以最小集合支撑 M10 回归，避免一次性设计所有未来字段。
