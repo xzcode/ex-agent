@@ -33,6 +33,7 @@ pub struct SetupOptions {
     /// Only servers explicitly selected by the host are connected.
     pub servers: Vec<McpServerConfig>,
     pub no_tools: bool,
+    pub remote_worker: Option<agent_worker::RemoteConfig>,
 }
 
 pub struct Application {
@@ -45,9 +46,13 @@ pub struct Application {
     pub initial_active: Vec<String>,
     pub mcp_tools: BTreeMap<String, Vec<String>>,
     clients: Vec<Arc<McpClient>>,
+    pub remote_worker: Option<Arc<agent_worker::RemoteWorker>>,
 }
 impl Application {
     pub async fn assemble(options: SetupOptions) -> Result<Self, String> {
+        if options.remote_worker.is_some() {
+            return Self::assemble_remote(options).await;
+        }
         if options.no_tools && !options.servers.is_empty() {
             return Err("--no-tools cannot connect MCP servers".into());
         }
@@ -206,6 +211,70 @@ impl Application {
             initial_active,
             mcp_tools,
             clients,
+            remote_worker: None,
+        })
+    }
+    async fn assemble_remote(options: SetupOptions) -> Result<Self, String> {
+        if options.workspace.is_some()
+            || !options.servers.is_empty()
+            || !options.readonly_runtime_paths.is_empty()
+            || options.no_tools
+        {
+            return Err("remote worker cannot be combined with local workspace/MCP/runtime roots or --no-tools".into());
+        }
+        let plan = match (&options.profile, &options.restored_plan) {
+            (Some(profile), Some(plan)) if profile.kind == plan.profile => Some(plan.clone()),
+            (Some(profile), None) => {
+                if !profile.skills.is_empty()
+                    || !profile.reference_paths.is_empty()
+                    || profile.skill_manifest.is_some()
+                {
+                    return Err("remote worker profile references require a separately supplied remote reference adapter".into());
+                }
+                Some(agent_profiles::prepare_profile_definition(profile)?)
+            }
+            (None, None) => None,
+            _ => return Err("remote worker profile differs from saved host state".into()),
+        };
+        let remote = agent_worker::RemoteWorker::connect(options.remote_worker.unwrap()).await?;
+        let environment_id = remote.environment_id().to_owned();
+        if options
+            .restored_scope
+            .as_ref()
+            .is_some_and(|(environment, workspace)| {
+                environment != &environment_id || workspace.is_some()
+            })
+        {
+            return Err("saved session remote worker configuration differs".into());
+        }
+        let executor = remote.executor();
+        let initial_active = plan.as_ref().map_or_else(
+            || {
+                executor
+                    .catalog()
+                    .iter()
+                    .map(|d| d.definition.name.clone())
+                    .collect()
+            },
+            |p| p.active_tools.clone(),
+        );
+        executor
+            .snapshot(Some(&initial_active))
+            .map_err(|e| e.to_string())?;
+        let approvals = Arc::new(ApprovalStore::new());
+        let policy = remote.policy(approvals.clone())?;
+        let executor = Arc::new(ProfileExecutor::new(executor, initial_active.clone())?);
+        Ok(Self {
+            environment_id,
+            workspace: None,
+            executor,
+            policy,
+            approvals,
+            plan,
+            initial_active,
+            mcp_tools: BTreeMap::new(),
+            clients: Vec::new(),
+            remote_worker: Some(remote),
         })
     }
     pub fn workspace_path(&self) -> Option<String> {
@@ -365,11 +434,11 @@ fn now_ms() -> u64 {
 /// Roles can activate only their host-selected capabilities, including explicit
 /// MCP candidates. An instruction file cannot widen this catalog.
 struct ProfileExecutor {
-    registry: Arc<ToolRegistry>,
+    registry: Arc<dyn ToolExecutor>,
     allowed: BTreeSet<String>,
 }
 impl ProfileExecutor {
-    fn new(registry: Arc<ToolRegistry>, names: Vec<String>) -> Result<Self, String> {
+    fn new(registry: Arc<dyn ToolExecutor>, names: Vec<String>) -> Result<Self, String> {
         registry.snapshot(Some(&names)).map_err(|e| e.to_string())?;
         Ok(Self {
             registry,

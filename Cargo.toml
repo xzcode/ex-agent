@@ -7,11 +7,13 @@ members = [
   "crates/agent-provider-chat", "crates/agent-provider-gemini", "crates/agent-cli",
   "crates/agent-store-sqlite", "crates/agent-policy",
   "crates/agent-executor-local", "crates/agent-mcp", "crates/agent-profiles",
+  "crates/agent-worker", "crates/agent-scheduler", "crates/agent-host",
+  "crates/agent-sdk", "crates/agent-service",
 ]
 exclude = ["lessons/m01", "lessons/m02", "lessons/m03", "lessons/m04", "lessons/m05", "lessons/m06", "lessons/m07", "lessons/m08", "lessons/m09", "lessons/m10"]
 
 [workspace.package]
-version = "0.25.0"
+version = "1.0.0-rc.1"
 edition = "2021"
 publish = false
 
@@ -30,6 +32,10 @@ agent-policy = { path = "crates/agent-policy" }
 agent-executor-local = { path = "crates/agent-executor-local" }
 agent-mcp = { path = "crates/agent-mcp" }
 agent-profiles = { path = "crates/agent-profiles" }
+agent-worker = { path = "crates/agent-worker" }
+agent-scheduler = { path = "crates/agent-scheduler" }
+agent-host = { path = "crates/agent-host" }
+agent-sdk = { path = "crates/agent-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "signal", "net", "io-util", "process", "fs"] }

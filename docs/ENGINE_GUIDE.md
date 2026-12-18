@@ -1,6 +1,8 @@
-# EX Agent 引擎使用与实现说明（M11–M25）
+# EX Agent 引擎使用与实现说明（M11–M30）
 
-当前版本为 **0.25.0**。根目录包含十五个 Rust crate；M01–M10 仍是独立教学项目。M11–M25 已完成代码及离线工程验收，真实厂商 API smoke 仍待独立验证。Basic 模式保留三个纯工具；Coding/Office 增加受限工作区访问、隔离 Shell/PTY/Git、项目/Skill 资料及真实产物工具。MCP 通过同一 Registry 和 Runtime 接入。
+当前发布候选版本为 **1.0.0-rc.1**。根目录包含二十个 Rust crate；M01–M10 仍是独立教学项目。Basic 模式保留三个纯工具；Coding/Office 增加受限工作区访问、隔离 Shell/PTY/Git、项目/Skill 资料及真实产物工具。MCP、Local/Remote Worker、子 Agent 调度、Rust SDK 和 HTTP API 通过同一 Runtime 接入。当前验收证据和真实模型验证状态见 [M26–M30 验收记录](M26-M30-ACCEPTANCE.md)。
+
+本地文件及进程执行要求 Linux 隔离后端；macOS/Windows 可运行控制端并连接已配置的 Linux Remote Worker。安装包、服务配置与兼容边界见 [发布与部署说明](RELEASE.md)。
 
 ## 1. 启动与离线演示
 
@@ -214,9 +216,14 @@ Profile 配置、Skill 选择、只读运行时根及所选 MCP 服务名可从�
 | `agent-executor-local` | Linux dirfd 文件操作及真正隔离的进程/PTY/Git |
 | `agent-mcp` | 原生 MCP stdio/HTTP、发现、schema/结果转换和连接生命周期 |
 | `agent-profiles` | Coding/Office 配置、项目/Skill 资料、实际办公产物和独立验收 |
+| `agent-worker` | 固定执行目录、远程认证、持久化 intent/outcome、取消及产物校验 |
+| `agent-scheduler` | 独立子 Runtime、依赖图、预算收紧、资源租约与显式恢复 |
+| `agent-host` | CLI/SDK 共享配置、Profile/Worker 组装与凭据加载 |
+| `agent-sdk` | 嵌入式 Engine、会话准入、持久化任务及 HTTP Client |
+| `agent-service` | HTTP API v1、Bearer、主机 allowlist、事件游标与精确审批 |
 | `agent-provider-mock` | 不使用外部模型的场景与执行控制验收 |
 | `agent-provider-http` 和四个适配器 | 原始 HTTP/SSE、厂商请求与响应、scoped replay |
-| `agent-cli` | 配置、延迟凭据加载、会话查询、用户输入与事件输出 |
+| `agent-cli` | 命令行参数、会话查询、用户输入与事件输出 |
 
 ```sh
 python3 scripts/check_architecture.py
@@ -226,4 +233,14 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-CI 使用同一套验证，加跨进程数据库演示和环境探测。测试包含真实 SQLite、真实子进程 kill/reopen 与本机 HTTP/SSE fixture，不调用厂商 API。详细证据见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)。下一阶段 M26 扩展 Local/Remote Worker 和执行环境；本批不宣称真实模型质量、跨平台隔离或完整办公格式兼容。
+CI 使用同一套验证，加跨进程数据库演示、环境探测与五个平台的原生构建。测试包含真实 SQLite、子进程 kill/reopen、本机 HTTP/SSE fixture、真实 Remote Worker 文件写入与 API 恢复，不调用厂商 API。详细证据见 [M26–M30 验收记录](M26-M30-ACCEPTANCE.md)；真实模型测试单独记录，不以 fixture 结果替代。
+
+## 8. Worker、子 Agent 与应用集成
+
+`--worker NAME` 从宿主配置的 `[workers.NAME]` 选择远程执行环境，不能同时指定本地 `--workspace`。远程 Worker 启动时固定 workspace、工具目录和私有状态位置；模型无法选择任意主机或改变工具范围。配置与部署见 [workers.md](workers.md)。
+
+子 Agent 使用 `agent_scheduler::Scheduler`，也可经 `agent_sdk::scheduler` 引用。可信宿主配置模型与执行环境，子任务只能缩小工具和预算范围。依赖结果是带来源的引用数据，不是新授权；相同物理工作区的副作用执行受持久化资源租约约束。审批、Unknown 与失败都保留为独立状态，不自动当作“完成”。示例和恢复约束见 [scheduler.md](scheduler.md)。
+
+Rust 嵌入方使用 `agent_sdk::Engine`；外部应用使用 HTTP API v1。服务端配置允许的 connection、profile、workspace 和 worker；客户端提交结构化请求并拉取单调事件游标。HTTP API 版本为 1，内层 RuntimeEvent 版本为 2，二者分别演进。详见 [api.md](api.md)。
+
+EX Pilot 的 `ex-agent-api` Harness 直接消费这些接口，提交或拒绝当前 fingerprint、处理取消并保存恢复信息。CLI 保持独立入口；`--version` 显示版本，交互命令 `/status` 显示当前会话、环境、待审批动作与运行统计。发布部署见 [RELEASE.md](RELEASE.md)。

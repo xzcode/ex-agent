@@ -2,7 +2,7 @@
 
 A Rust-native, general-purpose Agent Harness, developed from first principles.
 
-**Status:** M11–M25 are implemented in a 15-crate Rust workspace. The engine now includes confined workspace edits, Linux-isolated Shell/PTY/Git, a native MCP client, frozen project/Skill references, and Coding/Office profiles sharing one Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. External model API smoke tests remain pending. M01–M10 remain standalone and unchanged.
+**Status:** M11–M30 engineering implementation is available in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline builds five native controller targets; execution Workers currently require Linux. Live model acceptance is recorded separately and must pass before a stable release. M01–M10 remain standalone and unchanged.
 
 ## Run the engine
 
@@ -22,7 +22,7 @@ cargo run --locked -p agent-cli -- --config /absolute/path/agent.toml --connecti
 
 Config validation does not read credentials or make network requests. Selecting a non-mock connection and sending a prompt makes real API requests. Custom endpoint origins require an explicit credential variable; HTTPS and certificate verification are enforced, except for explicitly enabled local HTTP connections.
 
-Interactive commands include `/connections`, `/tools`, `/stats`, `/reset`, `/switch NAME reset|visible`, `/resume`, `/abandon`, `/history`, `/events AFTER [LIMIT]`, `/discover QUERY`, `/activate NAME...` and `/exit`. Provider switches occur between runs. `visible` transfers only user messages and final visible answers; neither mode transfers raw replay or tool transcripts. Failed switches preserve the current connection and history.
+Interactive commands include `/status`, `/connections`, `/tools`, `/stats`, `/reset`, `/switch NAME reset|visible`, `/resume`, `/abandon`, `/history`, `/events AFTER [LIMIT]`, `/discover QUERY`, `/activate NAME...` and `/exit`. `--version` reports the binary version without reading credentials. Provider switches occur between runs. `visible` transfers only user messages and final visible answers; neither mode transfers raw replay or tool transcripts. Failed switches preserve the current connection and history.
 
 ## Save and resume a session
 
@@ -53,7 +53,25 @@ cargo test --workspace --locked
 
 The engine uses raw HTTP/SSE adapters and no model SDK, MCP SDK or external Agent framework. Basic mode exposes `add`, `multiply` and `uppercase`. Coding and Office profiles add real workspace tools through the same Registry and Runtime. Native Rust extensions remain trusted host code. Files/processes require the enforcing local adapter; all file changes, processes and MCP calls require exact approval. Profile files and server descriptions cannot grant that approval.
 
-Local file execution currently requires Linux `openat2`; process execution additionally requires user/mount/network/IPC/PID namespaces, chroot and seccomp. There is no unrestricted fallback. MCP is explicitly pinned to the supported `2025-11-25` subset: stdio and POST Streamable HTTP, not all transports or extensions. Office artifacts are actual Markdown and CSV. Worker, child-agent, SDK/API and EX Pilot integration remain M26–M30.
+Local file execution currently requires Linux `openat2`; process execution additionally requires user/mount/network/IPC/PID namespaces, chroot and seccomp. There is no unrestricted fallback. MCP is explicitly pinned to the supported `2025-11-25` subset: stdio and POST Streamable HTTP, not all transports or extensions. Office artifacts are actual Markdown and CSV. Controllers on macOS and Windows use a host-configured Linux Worker for workspace operations; a portable binary does not imply a native sandbox on those systems.
+
+## Workers, child agents and application integration
+
+```sh
+ex-agent-worker --config /private/worker.json --listen 127.0.0.1:7812
+ex-agent --config /private/agent.toml --connection configured-model \
+  --worker linux-build --profile coding --db /private/state/agent.sqlite --session remote-1
+ex-agent-service --config /private/service.toml
+```
+
+The Worker revalidates tools against a pinned workspace and journals intent/outcome before returning results. A lost acknowledgement remains Unknown; querying a fingerprint never silently redispatches it. Artifact transfer includes actual bytes and SHA-256. Bearer-authenticated listeners are loopback-only; use an administered HTTPS endpoint or SSH forwarding for separate machines.
+
+`agent_sdk::Engine` provides typed session/run/approval/cancel operations; `Client` and `EventFeed` expose the same API over bounded HTTP JSON with durable event cursors. Requests select host-allowlisted environments, connections and profiles. SQLite records idempotent admission and resource ownership before dispatch, including across service restarts. EX Pilot's `ex-agent-api` Runtime uses this API without parsing terminal text.
+
+`agent_sdk::scheduler` runs independent child Runtime instances from a host-owned dependency graph. Tools and budgets can only narrow parent scope. Read-only children may overlap, conflicting work is serialized, and unresolved effects fence the resource. Dependency results are bounded task data, not authority. The scheduler is an embedded Rust API; HTTP v1 does not accept arbitrary scheduler environments.
+
+- [API and SDK guide](docs/api.md), [Worker guide](docs/workers.md), [child-agent scheduling](docs/scheduler.md)
+- [M26–M30 evidence and limits](docs/M26-M30-ACCEPTANCE.md), [builds, deployment and release gates](docs/RELEASE.md)
 
 ## Work with Coding or Office
 
@@ -75,7 +93,8 @@ Use `--profile office` for `office_write_report` and `office_write_csv`. Explici
 `--verify /private/contracts/task.json` freezes a host-provided contract before execution and independently checks real artifacts and the current run's process journal. `/verify PATH` performs an explicit later check. Exit codes are 0 for completion with any requested verification passed, 1 for configuration/host errors, 2 for paused or unsuccessful runs, and 3 when completion fails task verification. Model completion alone is not task acceptance.
 
 - [Engine guide and configuration (中文)](docs/ENGINE_GUIDE.md)
-- [M21–M25 acceptance evidence and limits (中文)](docs/M21-M25-ACCEPTANCE.md)
+- [M26–M30 acceptance evidence and limits (中文)](docs/M26-M30-ACCEPTANCE.md)
+- [M21–M25 historical acceptance evidence (中文)](docs/M21-M25-ACCEPTANCE.md)
 - [Local execution](docs/local-execution.md), [MCP](docs/mcp.md), [Profiles and artifact verification](docs/profiles.md)
 - [M16–M20 historical acceptance evidence (中文)](docs/M16-M20-ACCEPTANCE.md)
 - [Storage and recovery](docs/storage.md), [context and events](docs/context.md), [tools and permissions](docs/tools-policy.md)

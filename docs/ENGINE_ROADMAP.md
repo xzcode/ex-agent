@@ -1,6 +1,6 @@
 # 通用 Agent 执行引擎实施路线（M11–M30）
 
-状态：M11–M25 已完成实现及离线工程验收；真实 API smoke 独立列为待验收。M26–M30 保持规划状态。各阶段根据实际代码、测试和功能结果验收，不预设发布时间。当前证据见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)；M11–M15、M16–M20 验收记录作为历史保留。
+状态：M11–M30 工程实现已落地，当前证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)。本机完整工程测试 229 项通过；真实模型、EX Pilot 跨语言联调和各平台构建分别记录。稳定发布必须满足 [发布门禁](RELEASE.md)，未完成的外部验收不能由 mock 代替。M11–M25 验收记录作为历史保留。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
@@ -36,7 +36,7 @@
 
 本批新增三个实际实现的 crate：`agent-executor-local`、`agent-mcp`、`agent-profiles`。真实 Coding 验收执行 C 编译失败→修复→重编译成功；Office 验收生成 Markdown/CSV 并独立解析验证。模型决定仍由 fixture 提供，文件、进程、MCP transport、审批及恢复均实际执行。支持边界为 Linux 本地后端、MCP 2025-11-25 的明确子集和最小办公格式；不据此声明跨平台或全协议兼容。
 
-## E4：服务化、调度与发布（M26–M30）
+## E4：服务化、调度与发布（M26–M30，当前实现）
 
 | 里程碑 | 实现范围 | 验收门槛 |
 |---|---|---|
@@ -45,6 +45,8 @@
 | M28 | Rust SDK、服务 API、会话与运行事件订阅 | 外部应用无需解析 CLI 文本即可创建会话、执行任务、订阅事件及取消 |
 | M29 | CLI/TUI 打磨、EX Pilot 接入（通过公开 SDK/API） | 独立 CLI 和 EX Pilot 原生引擎入口均可使用，具体 EX Pilot 集成以其仓库协作为准 |
 | M30 | 综合评测、跨平台构建、发布与运维文档 | 关键安全、恢复、编程/办公链路真实验收；明确支持平台和 provider；达到门槛后发布 v1.0 |
+
+M26 新增 `agent-worker`，M27 新增 `agent-scheduler`，M28 抽出共享 `agent-host` 并增加 `agent-sdk` / `agent-service`。M29 的 EX Pilot 变更位于该项目的 `execvori-runtime-exagent` 模块，通过 API v1 接入。M30 支持 Linux x86_64/ARM64、macOS Intel/Apple Silicon、Windows x64 原生控制器构建；实际工作区执行端当前为 Linux。HTTP v1 不暴露任意调度环境创建，调度器通过 Rust SDK 使用。每项实际结果与发布状态在本批验收文档及 CI 中更新。
 
 ## M11 第一批实施边界（已执行）
 

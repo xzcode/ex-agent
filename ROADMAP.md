@@ -35,7 +35,7 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 
 架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
 
-当前：M11–M25 代码与离线工程验收完成。统一 Runtime、四类原始 HTTP/SSE 适配器、SQLite 会话恢复、上下文管理、事件/取消/预算、工具注册、精确授权，以及实际 Linux 工作区/Shell/Git 执行、MCP、Skills、Coding/Office Profile 和独立产物验收均已实现。真实厂商 API smoke 单列待验收。M26–M30 保持规划状态。
+当前：M11–M30 工程实现已落地。统一 Runtime、原始模型 HTTP/SSE、SQLite 恢复、权限与实际执行器继续复用；新增本地/远程 Worker、受控子 Agent 调度、Rust SDK、HTTP API、EX Pilot 适配和五平台打包发布流水线。工程验收、跨平台 CI 与真实模型验收分别记录，稳定版必须通过发布门禁。见 [M26–M30 验收](docs/M26-M30-ACCEPTANCE.md)。
 
 | 阶段 | 范围 | 目标 |
 |---|---|---|
@@ -44,6 +44,6 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 | E3 | M21–M25 | 文件、Shell、Git、MCP、Skills 与 Agent Profiles |
 | E4 | M26–M30 | Worker、子 Agent、SDK/API、EX Pilot 接入、评测与发布 |
 
-M21–M25 交付说明：[使用指南](docs/ENGINE_GUIDE.md) / [验收记录](docs/M21-M25-ACCEPTANCE.md)。M11–M15、M16–M20 验收另作历史记录。前十课源码和原有教学 workflow 保持不变。
+M26–M30 交付说明：[API/SDK](docs/api.md)、[Worker](docs/workers.md)、[多 Agent 调度](docs/scheduler.md)、[发布与支持矩阵](docs/RELEASE.md)。M11–M15、M16–M20、M21–M25 验收另作历史记录。前十课源码和原有教学 workflow 保持不变。
 
-下一步 M26：Local/Remote Worker、执行环境与产物抽象、认证及授权。基于当前本地真实执行器扩展环境选择，保留 exact action、持久化 intent/outcome 和未知结果不重放的规则；远程环境的边界单独验收。
+M30 收尾：按实际 CI 与独立真实模型结果发布；缺少 live 证据时只发布明确标识的候选版。后续优化以用户实际任务、平台支持和当前文档明确的缺口为依据，不将编译成功或模型结束当作所有功能验收完成。

@@ -6,3 +6,6 @@ target/
 
 # Local private session database directory
 .ex-agent/
+dist/
+.ex-agent-service/
+__pycache__/

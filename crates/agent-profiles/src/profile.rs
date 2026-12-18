@@ -150,14 +150,10 @@ impl SkillManifest {
     }
 }
 
-/// No directory walking or automatic skill activation. Each source goes through
-/// the same descriptor-relative reader used by workspace tools.
-pub fn prepare_profile(
-    workspace: &Workspace,
-    config: &ProfileConfig,
-) -> Result<ProfilePlan, String> {
+/// Create only the trusted host role and tool selection, without reading any project file.
+pub fn prepare_profile_definition(config: &ProfileConfig) -> Result<ProfilePlan, String> {
     config.validate()?;
-    let mut plan = ProfilePlan {
+    Ok(ProfilePlan {
         profile: config.kind,
         instructions: instructions(config.kind).into(),
         active_tools: config.active_tools.clone().unwrap_or_else(|| {
@@ -168,7 +164,16 @@ pub fn prepare_profile(
         }),
         pinned_context: Vec::new(),
         sources: Vec::new(),
-    };
+    })
+}
+
+/// No directory walking or automatic skill activation. Each source goes through
+/// the same descriptor-relative reader used by workspace tools.
+pub fn prepare_profile(
+    workspace: &Workspace,
+    config: &ProfileConfig,
+) -> Result<ProfilePlan, String> {
+    let mut plan = prepare_profile_definition(config)?;
     let mut total_bytes = 0;
     if config.project_instructions {
         match workspace.read_text("AGENTS.md", MAX_REFERENCE_BYTES) {

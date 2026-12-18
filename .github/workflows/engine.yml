@@ -1,4 +1,4 @@
-name: Engine M11-M25 offline verification
+name: Engine M11-M30 verification and packages
 on:
   push:
     paths:
@@ -8,6 +8,14 @@ on:
       - 'config.example.toml'
       - 'crates/**'
       - 'scripts/check_architecture.py'
+      - 'scripts/package_release.py'
+      - 'scripts/publish_release.py'
+      - 'scripts/release_support.py'
+      - 'scripts/test_release.py'
+      - 'scripts/live_acceptance.py'
+      - 'docs/M30-LIVE-ACCEPTANCE.json'
+      - 'service.example.toml'
+      - 'worker.example.json'
       - '.github/workflows/engine.yml'
   pull_request:
     paths:
@@ -17,10 +25,22 @@ on:
       - 'config.example.toml'
       - 'crates/**'
       - 'scripts/check_architecture.py'
+      - 'scripts/package_release.py'
+      - 'scripts/publish_release.py'
+      - 'scripts/release_support.py'
+      - 'scripts/test_release.py'
+      - 'scripts/live_acceptance.py'
+      - 'docs/M30-LIVE-ACCEPTANCE.json'
+      - 'service.example.toml'
+      - 'worker.example.json'
       - '.github/workflows/engine.yml'
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_INCREMENTAL: 0
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -40,13 +60,15 @@ jobs:
           unshare --user --map-root-user --mount --net --ipc --pid --fork true
       - name: Check architecture and standalone lesson boundaries
         run: python3 scripts/check_architecture.py
+      - name: Verify release evidence, archives and publication failure gates
+        run: python3 scripts/test_release.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Compile workspace
         run: cargo check --workspace --locked
       - name: Check all targets with Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test runtime, isolated execution, MCP and both task profiles
+      - name: Test runtime, workers, child agents, API, recovery and both task profiles
         run: cargo test --workspace --locked
       - name: Demonstrate dependent tools
         run: cargo run --locked -p agent-cli -- --demo --prompt /chain --events
@@ -61,3 +83,71 @@ jobs:
           cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --session ci --events-after 0
           cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --list-sessions
           cargo run --locked -p agent-cli -- --check-environment
+  package:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Build native CLI, API service and Worker
+        run: cargo build --release --workspace --locked
+      - name: Verify portable core, SDK scheduling and storage
+        run: cargo test --locked -p agent-protocol -p agent-core -p agent-tools -p agent-scheduler -p agent-store-sqlite
+      - name: Smoke packaged interfaces
+        shell: bash
+        run: |
+          ./target/release/ex-agent --version
+          ./target/release/ex-agent --demo --prompt /chain
+          ./target/release/ex-agent-service --help
+          ./target/release/ex-agent-worker --help
+      - name: Package binaries and capability manifest
+        run: python scripts/package_release.py --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ex-agent-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: ex-agent-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ex-agent-*
+          path: dist
+          merge-multiple: true
+      - name: Verify exact commit assets and publish the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_release.py

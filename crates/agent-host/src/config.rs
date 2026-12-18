@@ -22,6 +22,7 @@ pub struct Config {
     pub profile: Option<agent_profiles::ProfileConfig>,
     pub mcp_servers: BTreeMap<String, agent_mcp::McpServerConfig>,
     pub readonly_runtime_paths: Vec<String>,
+    pub workers: BTreeMap<String, agent_worker::RemoteConfig>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -35,6 +36,7 @@ impl Default for Config {
             profile: None,
             mcp_servers: BTreeMap::new(),
             readonly_runtime_paths: Vec::new(),
+            workers: BTreeMap::new(),
         }
     }
 }
@@ -186,6 +188,16 @@ impl Config {
             .any(|path| !std::path::Path::new(path).is_absolute() || path.contains('\0'))
         {
             return Err("readonly runtime paths must be absolute and NUL-free".into());
+        }
+        for (name, worker) in &self.workers {
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                return Err("invalid worker name".into());
+            }
+            worker.validate()?;
         }
         for (name, server) in &self.mcp_servers {
             server

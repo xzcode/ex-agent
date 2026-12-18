@@ -1,0 +1,7 @@
+{
+  "worker_id": "linux-worker-1",
+  "workspace": "/projects/example",
+  "state_dir": "/private/ex-agent-worker",
+  "allowed_tools": ["file_read", "file_list", "file_search", "file_write", "file_patch", "file_diff", "shell_run", "git_status", "git_diff"],
+  "readonly_runtime_paths": []
+}

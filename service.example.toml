@@ -1,0 +1,19 @@
+# Copy outside every writable workspace. Values below expose only the mock/basic profile.
+listen = "127.0.0.1:7811"
+bearer_token_env = "EX_AGENT_SERVICE_TOKEN"
+
+[engine]
+state_dir = "/private/ex-agent-service"
+allowed_profiles = ["basic"]
+allowed_connections = ["mock"]
+allowed_workspaces = []
+allowed_workers = []
+max_concurrent_runs = 4
+max_loaded_sessions = 256
+max_prompt_bytes = 262144
+
+# For actual Coding/Office work, add the exact host-owned config and canonical
+# workspace/profile/model connection allowlists. For remote work, use a configured
+# worker name from config.example.toml and allowed_workers; do not send a local path.
+# engine_config = "/private/ex-agent.toml"
+# runtime_roots = ["/opt/trusted-toolchain"]

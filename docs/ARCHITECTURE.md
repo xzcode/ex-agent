@@ -1,12 +1,12 @@
-# EX Agent 通用执行引擎架构 v0.4
+# EX Agent 通用执行引擎架构 v1
 
-状态：M11–M25 已实现并完成离线工程验收；真实模型 API smoke 待独立验证。本文同时包含 M26–M30 的长期目标，须与已实现范围区别阅读。
+状态：M11–M30 工程实现已落地；真实模型和各平台构建证据单独记录。当前状态以 [M26–M30 验收](M26-M30-ACCEPTANCE.md) 与同提交 CI 为准，稳定发布仍受真实验收门禁约束。
 
-当前落地十五个 crate：protocol/core、mock、tools、CLI、共享 HTTP/SSE、四个模型适配器、SQLite、policy，以及本批新增的 `agent-executor-local`、`agent-mcp`、`agent-profiles`。Core 只依赖端口；文件系统、子进程、网络、凭据、具体 Profile 和 UI 留在适配器。Coding 与 Office 已复用同一 Runtime。使用见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)，实际验收及边界见 [M21-M25-ACCEPTANCE.md](M21-M25-ACCEPTANCE.md)。
+当前落地二十个 crate：protocol/core、mock、tools、CLI、共享 HTTP/SSE、四个模型适配器、SQLite、policy、local executor、MCP、profiles，以及 Worker、Scheduler、共享 Host、SDK 和 Service。Core 只依赖端口；文件系统、子进程、网络、凭据、具体 Profile 和 UI 留在适配器。CLI、API、Coding、Office 与子 Agent 已复用同一 Runtime。使用见 [ENGINE_GUIDE.md](ENGINE_GUIDE.md)、[api.md](api.md)，当前边界见 [RELEASE.md](RELEASE.md)。
 
 ## 1. 产品定位
 
-EX Agent 是 Rust 原生、独立可嵌入的通用 Agent Harness，而非某一模型的客户端或仅限代码的助手。CLI 是第一种交互入口，EX Pilot 可作为未来管理与调度端；Coding、Office、DevOps 等通过 Profile、工具、Skills 和权限组合实现，不各自复制 Runtime。EX Pilot 集成不能成为 EX Agent 独立运行的前提。
+EX Agent 是 Rust 原生、独立可嵌入的通用 Agent Harness，而非某一模型的客户端或仅限代码的助手。CLI 提供独立交互入口，EX Pilot 通过结构化 API 接入管理端；Coding、Office、DevOps 等通过 Profile、工具、Skills 和权限组合实现，不各自复制 Runtime。EX Pilot 集成不能成为 EX Agent 独立运行的前提。
 
 坚持自主 Agent Loop、原始模型 HTTP 和可解释实现。不依赖现成 Agent 框架。不训练模型。不将产品核心绑定在某一家厂商 API、MCP 或某个 UI 上。成熟的通用 Rust 库可以按需引入，避免重新发明通用基础设施。
 
@@ -24,7 +24,8 @@ EX Agent 是 Rust 原生、独立可嵌入的通用 Agent Harness，而非某一
 
 ```mermaid
 flowchart TD
-    CLI["CLI / 未来 SDK 与 API"] --> Core["Agent Core"]
+    CLI["CLI / SDK / API"] --> Host["共享 Host / 调度"]
+    Host --> Core["Agent Core"]
     Core --> Models["ModelProvider 端口"]
     Core --> Tools["ToolExecutor 端口"]
     Core --> Store["SessionStore 端口"]
@@ -32,7 +33,7 @@ flowchart TD
     Tools --> Registry["Registry 与活动工具快照"]
     Registry --> Policy["动作授权与执行检查"]
     Policy --> Pure["可信纯工具"]
-    Policy --> Restricted["受限操作：当前拒绝"]
+    Policy --> Restricted["本地隔离 / MCP / Worker"]
     Store --> SQLite["SQLite / 租约 / CAS"]
 ```
 
@@ -120,7 +121,7 @@ ToolExecutor 流程：解析 → 验证（Schema + 语义约束）→ 检查本�
 
 SessionStore 持久化消息、原始 replay、任务状态、执行记录、事件和用量（默认 SQLite，设计后续迁移与敏感数据保护）。先持久化调用 intent 和授权，执行后持久化结果，再把结果反馈模型。进程中断后若工具结果未知，不盲目重跑；按工具幂等能力、幂等键或人工确认恢复。禁止宣称任意外部操作 exactly-once。重试模型请求不能重跑工具；回滚对话不能删除执行审计或费用统计。
 
-ExecutionEnvironment 抽象文件、进程、网络、产物访问；Local Worker 优先，Remote Worker 后续提供认证、任务授权、结果和事件传输。不把远程执行细节写进 core。并行调用需检查资源冲突、权限和依赖；默认串行，逐步启用安全并发。
+ExecutionEnvironment 抽象文件、进程、网络、产物访问；Local/Remote Worker 提供认证、任务授权、结果查询与产物传输，不把远程执行细节写进 core。并行调用检查资源冲突、权限和依赖；同一 Runtime 的工具执行保持串行，独立子 Runtime 由 Scheduler 协调。
 
 ## 8. Profile、Skills 与应用
 
@@ -162,3 +163,13 @@ M25 用至少两种 Profile 验证同一个 Core，不复制 Loop。SDK/API 和 
 6. **保留恢复限制。** 已完成工具结果可回放，未知副作用不自动重跑。真实副作用后端没有改变 M16 的 unknown 规则；通用外部 reconciliation、远程 worker 和调度仍需后续里程碑。
 
 存储 schema 保持 v1，新增带默认空值的不可变 `host_data` 字段；旧 v1 会话能读取。Runtime event 仍为 v2。支持平台是当前 Linux 后端，跨平台实现及正式分发留待 M30。
+
+## 12. M26–M30 已落实的架构决定
+
+1. **宿主组装共享，核心保持独立。** `agent-host` 从 CLI 提取配置、Provider/Profile/Worker 组装；CLI 与 SDK 调用相同宿主接口，Core 仍只依赖内部协议和端口。SDK 与 HTTP service 不复制 Loop。
+2. **Worker 是受限执行边界。** Worker 固定工具、workspace 和认证范围，先持久化 intent 再派发；断连后通过 fingerprint 查询已有记录，Unknown 不自动再次执行。远程 endpoint、认证和目录变化会使旧配置失效。产物以实际字节和 SHA-256 校验。
+3. **会话身份与资源身份分开。** 远程会话绑定具体环境配置；共享物理工作区的 `resource_id` 由机器、canonical 路径和文件系统身份产生，不受 worker 名称、token、域名或转发端口影响。API 的持久化资源占用覆盖运行、待审批和 Unknown，避免换连接绕过互斥。
+4. **子 Agent 只能收紧父级能力。** Scheduler 在模型请求前校验 DAG、工具子集和预算；每个子任务有独立 Runtime、会话与事件。跨实例通过 SQLite 资源租约协调，并在每次动作授权时检查 owner/epoch、续租及限制授权有效期。依赖结果按不可信数据引用，不传递审批。
+5. **协议版本分别固定。** 外部 HTTP API 为 v1，内层 RuntimeEvent 为 v2，Worker 协议为 `ex-agent-worker/v1`。EX Pilot 使用结构化接口，不解析 CLI 输出。客户端游标可以重连；request_id 的幂等绑定不能改变已接受的 prompt 或任务范围。
+6. **停止成功必须有执行证据。** 取消请求不等于底层进程已停止；`cleanup_confirmed` 独立传递。SDK shutdown 检查所有未决副作用，Unknown 返回未确认并保留资源占用，应用不能因此解除恢复保护。
+7. **平台能力写入产物。** 五个平台原生构建控制端；实际文件与进程隔离仍只在满足要求的 Linux Worker 上启用。发布包 manifest 记录 commit、目标、协议、能力范围与 SHA-256。稳定发布另需真实模型验收记录；离线测试与真实 API 证据分别保留。

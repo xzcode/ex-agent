@@ -1,10 +1,9 @@
-mod application;
-mod config;
 use agent_core::{
     CancellationToken, RunReport, RunStatus, Runtime, RuntimeEvent, RuntimeEventKind, SessionStore,
     SwitchPolicy,
 };
 use agent_executor_local::{LocalExecutor, Workspace};
+use agent_host::{application, config};
 use agent_profiles::{ProfileConfig, ProfileKind, ProfilePlan, TaskContract};
 use agent_protocol::{ConversationItem, ModelEvent, ModelRef, ProviderKind};
 use agent_store_sqlite::SqliteStore;
@@ -16,16 +15,16 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const HELP: &str = "EX Agent M11–M25
+const HELP: &str = "EX Agent M11–M30
 
 Usage: ex-agent [--config PATH] [--connection NAME] [--prompt TEXT] [--events] [--no-tools]
                 [--db PATH] [--session ID | --resume ID] [--workspace PATH]
-                [--profile basic|coding|office] [--skill ID] [--reference PATH]
+                [--worker NAME] [--profile basic|coding|office] [--skill ID] [--reference PATH]
                 [--skill-manifest PATH] [--runtime-root PATH] [--mcp SERVER]
                 [--verify HOST_CONTRACT] [--approve-pending FINGERPRINT]
                 [--list-sessions | --history | --events-after SEQUENCE | --profile-info]
                 [--max-attempts N] [--max-retries N] [--max-tokens N] [--max-output-tokens N]
-                [--demo] [--check-config | --check-environment]
+                [--demo] [--check-config | --check-environment] [--version]
 
 Default is deterministic mock; --demo exercises the original pure-tool scenarios.
 Coding and Office need --workspace. File changes and process/MCP calls pause for exact approval.
@@ -36,9 +35,11 @@ Keep --config, --db and --verify outside the writable workspace. SQLite uses a p
 Profile references are frozen for the session; use a new session to load changed references or Skills.
 --mcp explicitly selects a configured server; its tools are candidates until /activate selects them.
 --runtime-root adds a trusted readonly toolchain directory to the Linux sandbox.
+--worker selects a host-configured remote Worker; do not combine it with a local workspace.
+Remote role profiles use host instructions and tools, without loading local project references.
 Read-only archive, configuration and profile inspection do not load provider credentials.
 
-Commands: /connections  /switch NAME reset|visible  /reset  /stats  /tools  /profile
+Commands: /status  /connections  /switch NAME reset|visible  /reset  /stats  /tools  /profile
           /resume  /abandon  /pending  /approve FINGERPRINT  /verify HOST_CONTRACT
           /history  /events AFTER [LIMIT]  /discover QUERY  /activate NAME...  /activate none  /exit
 /history shows model-visible messages; /events shows durable audit, including failed runs.
@@ -60,6 +61,7 @@ struct Args {
     history: bool,
     events_after: Option<u64>,
     workspace: Option<String>,
+    worker: Option<String>,
     check_environment: bool,
     profile: Option<String>,
     skills: Vec<String>,
@@ -81,6 +83,10 @@ impl Args {
         let mut input = std::env::args().skip(1);
         while let Some(flag) = input.next() {
             match flag.as_str() {
+                "--version" | "-V" => {
+                    println!("EX Agent {} (API v1; Worker v1)", env!("CARGO_PKG_VERSION"));
+                    return Ok(None);
+                }
                 "--help" | "-h" => {
                     print!("{HELP}");
                     return Ok(None);
@@ -95,7 +101,7 @@ impl Args {
                 "--profile-info" => args.profile_info = true,
                 "--config" | "--connection" | "--prompt" | "--db" | "--session" | "--resume"
                 | "--workspace" | "--profile" | "--skill" | "--reference" | "--skill-manifest"
-                | "--runtime-root" | "--mcp" | "--verify" | "--approve-pending" => {
+                | "--runtime-root" | "--mcp" | "--verify" | "--approve-pending" | "--worker" => {
                     let value = input
                         .next()
                         .ok_or_else(|| format!("{flag} needs a value"))?;
@@ -107,6 +113,7 @@ impl Args {
                         "--session" => args.session = Some(value),
                         "--resume" => args.resume = Some(value),
                         "--workspace" => args.workspace = Some(value),
+                        "--worker" => args.worker = Some(value),
                         "--profile" => args.profile = Some(value),
                         "--skill" => args.skills.push(value),
                         "--reference" => args.references.push(value),
@@ -142,6 +149,15 @@ impl Args {
         Ok(Some(args))
     }
     fn validate(&self) -> Result<(), String> {
+        if self.worker.is_some()
+            && (self.workspace.is_some()
+                || !self.mcp.is_empty()
+                || !self.runtime_roots.is_empty()
+                || self.no_tools
+                || self.verify.is_some())
+        {
+            return Err("--worker cannot be combined with local workspace/MCP/runtime roots/verification or --no-tools".into());
+        }
         if self.session.is_some() && self.resume.is_some() {
             return Err("choose --session or --resume".into());
         }
@@ -331,16 +347,49 @@ async fn execute() -> Result<i32, String> {
         .extend(args.runtime_roots.iter().cloned());
     config.validate()?;
     if args.check_config {
+        if args
+            .worker
+            .as_ref()
+            .is_some_and(|name| !config.workers.contains_key(name))
+        {
+            return Err("unknown worker".into());
+        }
         select_connection(&args, &config, None)?;
         println!("Configuration valid; no credentials loaded and no network request made.");
         return Ok(0);
     }
+    let worker_name = args
+        .worker
+        .clone()
+        .or_else(|| saved_host.and_then(|h| h.get("remote_worker_v1")).cloned());
+    let remote_worker = worker_name
+        .as_ref()
+        .map(|name| {
+            config
+                .workers
+                .get(name)
+                .cloned()
+                .ok_or("selected worker is not configured")
+        })
+        .transpose()?;
     let workspace = args.workspace.clone().or_else(|| {
         saved
             .as_ref()
             .and_then(|session| session.snapshot.workspace.clone())
     });
     if args.check_environment {
+        if let Some(worker) = remote_worker.clone() {
+            let app = Application::assemble(SetupOptions {
+                remote_worker: Some(worker),
+                ..Default::default()
+            })
+            .await?;
+            print_json(
+                "Worker: ",
+                app.remote_worker.as_ref().unwrap().description(),
+            )?;
+            return Ok(0);
+        }
         let workspace =
             Workspace::open(workspace.as_deref().unwrap_or(".")).map_err(|e| e.to_string())?;
         let executor = LocalExecutor::new(
@@ -370,13 +419,17 @@ async fn execute() -> Result<i32, String> {
                     .profile
                     .as_ref()
                     .ok_or("select --profile coding or office")?;
-                let workspace = Workspace::open(
-                    workspace
-                        .as_ref()
-                        .ok_or("profile inspection requires --workspace")?,
-                )
-                .map_err(|e| e.to_string())?;
-                agent_profiles::prepare_profile(&workspace, profile)?
+                if remote_worker.is_some() {
+                    agent_profiles::prepare_profile_definition(profile)?
+                } else {
+                    let workspace = Workspace::open(
+                        workspace
+                            .as_ref()
+                            .ok_or("profile inspection requires --workspace")?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    agent_profiles::prepare_profile(&workspace, profile)?
+                }
             }
         };
         print_json("Profile: ", &plan)?;
@@ -461,10 +514,14 @@ async fn execute() -> Result<i32, String> {
         readonly_runtime_paths: config.readonly_runtime_paths.clone(),
         servers,
         no_tools: args.no_tools,
+        remote_worker,
     })
     .await?;
     let outcome = async {
         let mut host_data = app.host_data()?;
+        if let Some(name) = worker_name {
+            host_data.insert("remote_worker_v1".into(), name);
+        }
         if let Some(profile) = &config.profile {
             host_data.insert(
                 "profile_config_v1".into(),
@@ -604,6 +661,19 @@ async fn execute() -> Result<i32, String> {
             match line {
                 "/exit" | "/quit" => break,
                 "/help" => print!("{HELP}"),
+                "/status" => {
+                    print_json("Status: ", &serde_json::json!({
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "session_id": runtime.session_id(),
+                        "model": runtime.model(),
+                        "environment_id": app.environment_id,
+                        "workspace": app.workspace_path(),
+                        "pending_run": runtime.has_pending_run(),
+                        "pending_approval": runtime.pending_approval().map_err(|e| e.to_string())?.map(|p| p.authorization.action_fingerprint),
+                        "last_report": runtime.last_report(),
+                        "stats": runtime.session_stats()
+                    }))?;
+                }
                 "/reset" => match runtime.reset_context() {
                     Ok(()) => println!(
                     "Context cleared; frozen profile, usage and durable audit records retained."
