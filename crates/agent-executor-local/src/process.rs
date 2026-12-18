@@ -562,7 +562,7 @@ fn open_terminal() -> Result<(File, File), LocalError> {
     if unsafe { libc::grantpt(fd) } < 0 || unsafe { libc::unlockpt(fd) } < 0 {
         return Err(LocalError::from_io(std::io::Error::last_os_error()));
     }
-    let mut path = [0i8; 256];
+    let mut path = [0 as libc::c_char; 256];
     if unsafe { libc::ptsname_r(fd, path.as_mut_ptr(), path.len()) } != 0 {
         return Err(LocalError::Io("PTY slave unavailable".into()));
     }
