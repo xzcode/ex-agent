@@ -40,7 +40,7 @@ def adb(*arguments: str, timeout: int = 60, check: bool = True) -> str:
 def hierarchy(path: Path) -> ET.Element:
     adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ex-agent-auth-smoke.xml")
     source = adb("shell", "cat", "/sdcard/ex-agent-auth-smoke.xml")
-    path.write_text(clean(source))
+    path.write_text(clean(source), encoding="utf-8")
     return ET.fromstring(source)
 
 
@@ -50,7 +50,20 @@ def nodes(tree: ET.Element):
 
 def find(tree: ET.Element, label: str) -> ET.Element | None:
     return next((item for item in nodes(tree)
-                 if label in [item.get("text"), item.get("content-desc"), item.get("resource-id")]), None)
+                 if item.get("enabled") == "true" and item.get("clickable") == "true"
+                 and label in [item.get("text"), item.get("content-desc"), item.get("resource-id")]), None)
+
+
+def field(tree: ET.Element, description: str) -> ET.Element | None:
+    return next((item for item in nodes(tree)
+                 if item.get("class") == "android.widget.EditText"
+                 and item.get("enabled") == "true" and item.get("clickable") == "true"
+                 and item.get("content-desc") == description), None)
+
+
+def field_value(tree: ET.Element, description: str, value: str) -> bool:
+    item = field(tree, description)
+    return item is not None and item.get("text") == value
 
 
 def wait_for(predicate, label: str, path: Path, seconds: int = 60) -> ET.Element:
@@ -84,6 +97,17 @@ def screenshot(path: Path) -> dict:
     path.write_bytes(result.stdout)
     return {"file": path.name, "bytes": len(result.stdout),
             "sha256": hashlib.sha256(result.stdout).hexdigest()}
+
+
+def capture_failure(output: Path) -> list[str]:
+    errors = []
+    for capture in [lambda: hierarchy(output / "auth-failure.xml"),
+                    lambda: screenshot(output / "auth-failure.png")]:
+        try:
+            capture()
+        except Exception as error:
+            errors.append(clean(str(error)))
+    return errors
 
 
 class EmulatorTrust:
@@ -191,15 +215,24 @@ def exercise(origin: str, token: str, output: Path) -> dict:
     adb("shell", "am", "force-stop", APP)
     adb("shell", "pm", "clear", APP)
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
-    tree = wait_for(lambda t: find(t, "HTTPS address") is not None,
+    tree = wait_for(lambda t: field(t, "HTTPS address") is not None,
                     "the native HTTPS connection form", output / "auth-01-native.xml")
-    tap(find(tree, "Connection name"))
+    tap(field(tree, "Connection name"))
     adb("shell", "input", "text", "NativeAndroid")
-    tree = hierarchy(output / "auth-02-name.xml")
-    tap(find(tree, "HTTPS address"))
+    tree = wait_for(lambda t: field_value(t, "Connection name", "NativeAndroid"),
+                    "the actual connection name input", output / "auth-02-name.xml")
+    tap(field(tree, "HTTPS address"))
+    wait_for(lambda t: (item := field(t, "HTTPS address")) is not None
+                      and item.get("focused") == "true",
+             "focus in the actual HTTPS address input", output / "auth-02-address-focus.xml")
     adb("shell", "input", "text", origin)
+    wait_for(lambda t: field_value(t, "Connection name", "NativeAndroid")
+                      and field_value(t, "HTTPS address", origin),
+             "the exact HTTPS origin in its own input", output / "auth-02-address-entered.xml")
     adb("shell", "input", "keyevent", "4")
-    tree = wait_for(lambda t: find(t, "Save and connect") is not None,
+    tree = wait_for(lambda t: find(t, "Save and connect") is not None
+                             and field_value(t, "Connection name", "NativeAndroid")
+                             and field_value(t, "HTTPS address", origin),
                     "the native connect action", output / "auth-03-connect.xml")
     tap(find(tree, "Save and connect"))
     tree = wait_for(lambda t: any(n.get("password") == "true" for n in nodes(t)),
@@ -253,9 +286,11 @@ def main() -> None:
                     "--apk", str(args.apk.resolve()), "--output", str(args.output.resolve()),
                     "--revision", args.revision], check=True)
     result_path = args.output / "result.json"
-    result = json.loads(result_path.read_text())
+    result = json.loads(result_path.read_text(encoding="utf-8"))
     if result.get("sourceRevision") != args.revision or result.get("installed") is not True:
         raise RuntimeError("The installed Android evidence does not match this source")
+    failure_captured = False
+    diagnostic_errors = []
     try:
         # This private directory is deliberately outside every evidence upload path.
         with tempfile.TemporaryDirectory(prefix="ex-agent-android-fixture-") as private:
@@ -267,6 +302,11 @@ def main() -> None:
                         native_task = fixture.verify_native_chain(ROOT, args.revision)
                         fixture_metadata = fixture.public_metadata()
                         trust_metadata = trust.metadata()
+                    except Exception:
+                        # Preserve the failing page before force-stop and trust teardown.
+                        diagnostic_errors = capture_failure(args.output)
+                        failure_captured = True
+                        raise
                     finally:
                         adb("shell", "am", "force-stop", APP)
                         adb("reverse", "--remove", "tcp:" + str(fixture.port))
@@ -274,18 +314,15 @@ def main() -> None:
                        "nativeTask": native_task,
                        "authenticatedTask": {"prompt": "/chain", "visibleResult": "600",
                          "actualWebViewControls": "passed", "fixture": fixture_metadata, "trust": trust_metadata}})
-        result_path.write_text(json.dumps(result, indent=2) + "\n")
+        result_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"platform": "android", "authenticated_native_task": "passed",
                           "sourceRevision": args.revision, "taskScreenshot": task_image}))
     except Exception as error:
-        for capture in [lambda: hierarchy(args.output / "auth-failure.xml"),
-                        lambda: screenshot(args.output / "auth-failure.png")]:
-            try:
-                capture()
-            except Exception:
-                pass
+        if not failure_captured:
+            diagnostic_errors = capture_failure(args.output)
         (args.output / "auth-failure.json").write_text(json.dumps({"status": "failed",
-            "sourceRevision": args.revision, "error": clean(str(error))}, indent=2) + "\n")
+            "sourceRevision": args.revision, "error": clean(str(error)),
+            "diagnosticErrors": diagnostic_errors}, indent=2) + "\n", encoding="utf-8")
         raise RuntimeError(clean(str(error))) from None
 
 

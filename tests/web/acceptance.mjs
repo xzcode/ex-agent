@@ -111,7 +111,7 @@ async function main() {
     await page.locator('#toast').waitFor({state:'hidden'});
     await page.evaluate(async()=>{const finite=document.getAnimations().filter(animation=>Number.isFinite(animation.effect?.getComputedTiming().endTime));await Promise.all(finite.map(animation=>animation.finished.catch(()=>{})));});
     const filepath=path.join(screenshotsDir,file);
-    await page.screenshot({path:filepath,fullPage:false});
+    await page.screenshot({path:filepath,fullPage:false,animations:'disabled'});
     const bytes=await fs.readFile(filepath);
     assert.equal(bytes.subarray(1,4).toString(),'PNG');
     report.screenshots.push({path:'screenshots/'+file,file,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),language,theme,original:true});
@@ -186,6 +186,14 @@ async function main() {
       assert.ok(await desktop.locator('.tool-card').count()>=2);
       const transcriptOrder=await desktop.getByTestId('transcript').evaluate(node=>[...node.children].filter(item=>item.matches('.message.assistant,.tool-card')).map(item=>item.matches('.tool-card')?'tool':'assistant'));
       assert.deepEqual(transcriptOrder,['tool','tool','assistant'],'The final model response must follow the tools that produced it');
+      await desktop.getByTestId('session-options').click();
+      const downloading=desktop.waitForEvent('download');
+      await desktop.getByTestId('export-conversation').click();
+      const download=await downloading;
+      assert.match(download.suggestedFilename(),/^ex-agent-conversation-.*\.md$/);
+      const exported=await fs.readFile(await download.path(),'utf8');
+      assert.ok(exported.startsWith('# ')&&exported.includes('/chain')&&exported.includes('600'),'Browser download did not contain the rendered conversation');
+      await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
       await assertLayout(desktop,{composer:true});
       await screenshot(desktop,'ex-agent-desktop-conversation-en-light.png','en','light');
     });
@@ -293,6 +301,26 @@ async function main() {
       await mobile.getByTestId('mobile-results').click();await mobile.locator('#inspector-content').waitFor({state:'visible'});
       await mobile.getByTestId('mobile-conversation').click();
       await preferences(mobile,'en','dark');await screenshot(mobile,'ex-agent-mobile-conversation-en-dark.png','en','dark');
+      // Publish capabilities after the app has rendered, as Android may do.
+      // This tests the UI contract; actual injection remains a native-job check.
+      await mobile.evaluate(()=>Object.defineProperty(window,'__EX_AGENT_NATIVE_CAPABILITIES__',{value:Object.freeze({version:1,platform:'android',conversationExport:'preview',externalLinks:'preview'}),writable:false,configurable:false}));
+      let nativeDownloads=0;mobile.on('download',()=>nativeDownloads++);
+      await mobile.getByTestId('session-options').click();await mobile.getByTestId('export-conversation').click();
+      const preview=mobile.getByTestId('text-preview');await preview.waitFor({state:'visible'});
+      const markdownText=await preview.inputValue();
+      assert.ok(markdownText.startsWith('# ')&&markdownText.includes('/chain')&&markdownText.includes('600'));
+      assert.equal(await preview.getAttribute('readonly'),'');
+      assert.ok((await mobile.locator('#modal').innerText()).includes('File downloads are unavailable'));
+      await mobile.locator('[data-action="select-preview"]').click();
+      assert.equal(await preview.evaluate(node=>node.selectionEnd-node.selectionStart),markdownText.length);
+      await assertLayout(mobile);
+      await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
+      await mobile.getByTestId('settings').click();await mobile.locator('#modal a[href="https://github.com/xzcode/ex-agent"]').click();
+      assert.equal(await mobile.getByTestId('text-preview').inputValue(),'https://github.com/xzcode/ex-agent');
+      assert.equal(await mobile.locator('#modal').getAttribute('data-kind'),'external-link');
+      assert.equal(mobileContext.pages().length,1,'Native link preview opened an external window');
+      assert.equal(nativeDownloads,0,'Native preview attempted a file download');
+      await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
       await mobile.setViewportSize({width:390,height:448});
       await mobile.getByTestId('prompt').fill('Short viewport draft');
       await assertLayout(mobile,{composer:true});

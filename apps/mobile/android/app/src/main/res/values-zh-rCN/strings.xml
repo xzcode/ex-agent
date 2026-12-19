@@ -3,10 +3,10 @@
     <string name="app_name">EX Agent</string>
     <string name="connections">连接</string>
     <string name="connection_intro">随时查看项目、推进任务和处理审批。</string>
-    <string name="connection_help">连接你的 EX Agent HTTPS 地址，再使用工作台提供的邀请配对此设备。</string>
+    <string name="connection_help">连接你的 EX Agent HTTPS 地址，再使用工作台访问口令登录。</string>
     <string name="connection_name">连接名称</string>
     <string name="connection_address">HTTPS 地址</string>
-    <string name="connection_placeholder">https://pilot.example.com:7443</string>
+    <string name="connection_placeholder">https://agent.example.com</string>
     <string name="save_connect">保存并连接</string>
     <string name="new_connection">新建连接</string>
     <string name="saved_connections">已保存的连接</string>
@@ -20,7 +20,7 @@
     <string name="reload">重新加载页面</string>
     <string name="retry">重试连接</string>
     <string name="disconnect">在此设备断开</string>
-    <string name="clear_notice">切换连接会清除此设备当前的浏览器会话，服务端任务会继续运行。需要撤销设备权限时，请使用工作台的设备设置。</string>
+    <string name="clear_notice">切换连接会清除此设备当前的浏览器会话，服务端任务会继续运行。</string>
     <string name="forget_notice">移除此地址？如果正在连接，还会清除本地浏览器会话，服务端任务会继续运行。</string>
     <string name="reload_notice">重新加载此页面？当前页面中尚未发送的文字可能丢失，已提交的任务会继续运行。</string>
     <string name="disconnect_notice">清除本地浏览器会话并返回连接页？服务端任务会继续运行。</string>

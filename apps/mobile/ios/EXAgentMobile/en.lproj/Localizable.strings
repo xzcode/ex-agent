@@ -1,9 +1,9 @@
 "connections" = "Connections";
 "connection_intro" = "Your projects, tasks and approvals, wherever you work.";
-"connection_help" = "Connect to your EX Agent HTTPS address, then pair this device using an invitation from that workspace.";
+"connection_help" = "Connect to your EX Agent HTTPS address, then enter the workspace access token.";
 "connection_name" = "Connection name";
 "connection_address" = "HTTPS address";
-"connection_placeholder" = "https://pilot.example.com:7443";
+"connection_placeholder" = "https://agent.example.com:7443";
 "new_connection" = "New connection";
 "save_connect" = "Save and connect";
 "saved_connections" = "Saved connections";
@@ -18,7 +18,7 @@
 "reload" = "Reload page";
 "retry" = "Retry connection";
 "disconnect" = "Disconnect on this device";
-"clear_notice" = "Switching connections clears the current browser session on this device. Server tasks keep running. Use the workspace device settings to revoke a device.";
+"clear_notice" = "Switching connections clears the current browser session on this device. Server tasks keep running.";
 "forget_notice" = "Remove this saved address? If it is connected, its local browser session will also be cleared. Server tasks keep running.";
 "reload_notice" = "Reload this page? Unsent text in the current page may be lost. Submitted tasks keep running.";
 "disconnect_notice" = "Clear the local browser session and return to connections? Server tasks keep running.";

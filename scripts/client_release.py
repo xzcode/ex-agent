@@ -104,6 +104,9 @@ def verify_client(directory: Path, *, version: str, commit: str,
     if kind != "web":
         require(checks.get("authenticated_native_task") == "passed",
                 "authenticated native task gate is incomplete: " + target)
+    if kind == "desktop":
+        require(checks.get("conversation_export") == "passed",
+                "native conversation export gate is incomplete: " + target)
     if kind in {"android", "ios", "web"}:
         require(checks.get("real_service") is True,
                 "real service acceptance is incomplete: " + target)
@@ -145,7 +148,7 @@ def public_manifest(manifest: dict) -> dict:
                         for name, value in manifest["assets"].items()}
     statuses = {"passed", "failed", "not_run", "NOT_RUN", "NOT_CONFIGURED", "pending"}
     checks = {}
-    for key in ("package", "smoke", "authenticated_native_task", "physical_device", "live_provider"):
+    for key in ("package", "smoke", "authenticated_native_task", "conversation_export", "physical_device", "live_provider"):
         value = manifest["verification"].get(key)
         if isinstance(value, str) and value in statuses:
             checks[key] = value

@@ -6,6 +6,15 @@ function exAgentApp() {
   const app = document.querySelector('#app');
   const modal = document.querySelector('#modal');
   const toastNode = document.querySelector('#toast');
+  // Android can publish this read-only presentation contract after page load.
+  // Read it at the action boundary instead of caching an early browser default.
+  const nativeCapabilities = () => window.__EX_AGENT_NATIVE_CAPABILITIES__?.version === 1 ? window.__EX_AGENT_NATIVE_CAPABILITIES__ : null;
+  let nativeExportFailed = false;
+  const exportMode = () => {
+    const native=nativeCapabilities();
+    return native ? (native.conversationExport==='downloads'&&!nativeExportFailed?'downloads':'preview') : 'browser';
+  };
+  let pendingExport = null;
   const icons = {
     plus:'<path d="M12 5v14M5 12h14"/>',
     search:'<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
@@ -666,7 +675,7 @@ function exAgentApp() {
     if(id!==state.selectedId||selection!==state.selectionEpoch||modalVersion!==state.modalVersion)return;
     if(!Number.isSafeInteger(metadata.revision)||typeof metadata.archived!=='boolean'||(metadata.title!==null&&typeof metadata.title!=='string'))throw new RequestError('invalid_response',t('invalidResponse'));
     const current=entry();if(current)current.metadata=metadata;
-    showModal('session-options',t('sessionOptions'),`<div class="field"><label for="conversation-name">${label('conversationName')}</label><input id="conversation-name" data-testid="conversation-name" maxlength="120" value="${h(metadata.title??'')}" placeholder="${h(sessionTitle(current,t('newSession')))}"></div><div id="metadata-error" class="form-error" role="alert" hidden></div><p class="small muted">${label('archiveHelp')}</p><div class="choice-group spaced">${button('export','exportConversation',{icon:'download'})}${button('archive',metadata.archived?'unarchive':'archive',{icon:'archive',testId:'archive-session'})}</div>`,{footer:button('close-modal','cancel')+button('rename','save',{className:'primary',testId:'rename-session'}),context:{id,metadata,auth:state.authEpoch},focus:'#conversation-name'});
+    showModal('session-options',t('sessionOptions'),`<div class="field"><label for="conversation-name">${label('conversationName')}</label><input id="conversation-name" data-testid="conversation-name" maxlength="120" value="${h(metadata.title??'')}" placeholder="${h(sessionTitle(current,t('newSession')))}"></div><div id="metadata-error" class="form-error" role="alert" hidden></div><p class="small muted">${label('archiveHelp')}</p><div class="choice-group spaced">${button('export','exportConversation',{icon:'download',testId:'export-conversation',disabled:Boolean(pendingExport)})}${button('archive',metadata.archived?'unarchive':'archive',{icon:'archive',testId:'archive-session'})}</div>${nativeCapabilities()?`<p class="small muted readable">${label(exportMode()==='downloads'?'nativeExportHelp':'exportPreviewHelp')}</p>`:''}`,{footer:button('close-modal','cancel')+button('rename','save',{className:'primary',testId:'rename-session'}),context:{id,metadata,auth:state.authEpoch},focus:'#conversation-name'});
   }catch(error){if(error.code!=='stale_context'&&selection===state.selectionEpoch&&modalVersion===state.modalVersion)notify(failureText(error));}
 }
   async function updateMetadata(archive) {
@@ -692,15 +701,43 @@ function exAgentApp() {
   async function clipboard(text) {
     try{await navigator.clipboard.writeText(text);notify(t('copied'));}catch{notify(t('copyFailed'));}
   }
+  function textPreview(kind,title,text,help) {
+    showModal(kind,t(title),`<p class="small muted readable">${h(help)}</p><div class="field"><label for="text-preview">${label(kind==='external-link'?'linkAddress':'markdownPreview')}</label><textarea id="text-preview" data-testid="text-preview" class="text-preview" rows="${kind==='external-link'?3:10}" readonly spellcheck="false">${h(text)}</textarea></div>`,{footer:button('select-preview','selectAll')+button('copy-preview','copy',{icon:'copy'})+button('close-modal','close'),focus:'#text-preview'});
+  }
+  function finishExport(detail) {
+    if(!pendingExport||detail?.url!==pendingExport.url||!['saved','failed'].includes(detail.status))return;
+    const pending=pendingExport;pendingExport=null;clearTimeout(pending.timer);URL.revokeObjectURL(pending.url);
+    const control=$('[data-testid="export-conversation"]');if(control)control.disabled=false;
+    const saved=detail.status==='saved'&&typeof detail.path==='string'&&detail.path.length>0;
+    toastNode.dataset.exportState=saved?'saved':'failed';
+    if(saved)notify(t('exportSaved',{path:detail.path}));
+    else {
+      nativeExportFailed=true;notify(t('exportFailed'));
+      // A late export failure must not replace a newer approval or settings dialog.
+      if(state.modalVersion===pending.modalVersion&&state.authEpoch===pending.auth)textPreview('export-preview','exportConversation',pending.text,t('exportFailed')+' '+t('exportPreviewHelp'));
+    }
+  }
+  window.addEventListener('ex-agent-export-result',event=>{if(exportMode()==='downloads')finishExport(event.detail);});
   function exportConversation() {
+    if(pendingExport){notify(t('exportSaving'));return;}
+    const mode=exportMode();
     const title=sessionTitle(entry(),state.selectedId??'EX Agent');
     const lines=['# '+title,'',t('conversationScope'),'',...(state.historyLimited?[t('eventsLimited',{count:state.events.length}),'']:[])];
     for(const card of state.cards){
       if(card.kind==='user'||card.kind==='assistant')lines.push('## '+t(card.kind==='user'?'you':'assistant'),'',card.text,'');
       else if(card.kind==='tool')lines.push('### '+t('tool')+': '+card.name,'',formatJson(card.output??card.arguments??card.status),'');
     }
-    const blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'});const url=URL.createObjectURL(blob);
-    const link=document.createElement('a');link.href=url;link.download='ex-agent-conversation-'+(state.selectedId??'export')+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify(t('exported'));
+    const text=lines.join('\n');
+    if(mode==='preview'){textPreview('export-preview','exportConversation',text,t('exportUnavailable')+' '+t('exportPreviewHelp'));return;}
+    const blob=new Blob([text],{type:'text/markdown;charset=utf-8'});const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');link.href=url;link.download='ex-agent-conversation-'+(state.selectedId??'export')+'.md';
+    if(mode==='downloads'){
+      pendingExport={url,text,modalVersion:state.modalVersion,auth:state.authEpoch,timer:setTimeout(()=>finishExport({url,status:'failed'}),60000)};
+      const control=$('[data-testid="export-conversation"]');if(control)control.disabled=true;
+      toastNode.dataset.exportState='saving';notify(t('exportSaving'));
+    }
+    link.click();
+    if(mode==='browser'){setTimeout(()=>URL.revokeObjectURL(url),60000);notify(t('downloadStarted'));}
   }
   async function logout() {
     const auth=state.authEpoch;const button=modal.querySelector('[data-action="logout"]');if(button)button.disabled=true;
@@ -712,6 +749,13 @@ function exAgentApp() {
     try{acceptBootstrap(await request('/api/bootstrap',{auth:false}));if(!state.authenticated){requireAuthentication();return;}if(!state.catalog){await enterWorkspace();return;}await reloadSessions();await syncSession(true);}catch(error){if(error.code!=='stale_context')notify(failureText(error));}
   }
   document.addEventListener('click',event=>{
+    const link=event.target.closest('a[href]');
+    if(link&&nativeCapabilities()?.externalLinks==='preview'){
+      let url;try{url=new URL(link.href);}catch{return;}
+      if(['http:','https:'].includes(url.protocol)&&url.origin!==location.origin){
+        event.preventDefault();textPreview('external-link','externalLink',url.href,t('externalLinkHelp'));return;
+      }
+    }
     const target=event.target.closest('[data-action]');if(!target||target.disabled)return;
     const action=target.dataset.action;
     const handlers={
@@ -729,6 +773,8 @@ function exAgentApp() {
       'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
       'copy-code':()=>clipboard(target.closest('.code-block').querySelector('pre code').textContent),
       'copy-message':()=>{const card=state.cards[Number(target.dataset.index)];if(card)clipboard(card.text??'');},
+      'copy-preview':()=>{const node=$('#text-preview');if(node)clipboard(node.value);},
+      'select-preview':()=>{const node=$('#text-preview');if(node){node.focus();node.select();}},
       'jump-latest':()=>{const box=$('#conversation');box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;},
       'set-theme':()=>updatePreference('theme',target.dataset.theme),'set-language':()=>updatePreference('language',target.dataset.language),
       'toggle-theme':()=>updatePreference('theme',document.documentElement.dataset.theme==='dark'?'light':'dark'),

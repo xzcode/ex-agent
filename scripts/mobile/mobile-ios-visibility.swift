@@ -63,7 +63,7 @@ do {
     let heading = language == "en" ? "connections" : "连接"
     let cta = language == "en" ? "saveandconnect" : "保存并连接"
     // The large dedicated title is required: EX Agent in the explanatory paragraph is insufficient.
-    let brand = brandLines.contains { normalized($0.text) == "expilot" && $0.confidence >= 0.6
+    let brand = brandLines.contains { normalized($0.text) == "exagent" && $0.confidence >= 0.6
         && $0.height >= 0.023 && $0.midY > 0.45 && $0.midY < 0.85 }
     let page = lines.contains { normalized($0.text) == heading && $0.confidence >= 0.6 && $0.midY > 0.72 }
     let action = lines.contains { normalized($0.text) == cta && $0.confidence >= 0.6 && $0.midY < 0.55 }

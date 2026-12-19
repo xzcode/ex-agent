@@ -13,7 +13,8 @@
 | Web 状态与渲染测试 | 21 通过 | 不确定回执、保留字会话 ID、翻译、Markdown 与文本转义 |
 | 真实浏览器流程 | 8 条通过 | 实际 EX Agent 服务、两个独立浏览器上下文、文件审批、断线回执、手机布局与并发 UI |
 | 发行控制器及版本门禁 | 8 通过 | 五目标 archive、版本与 HEAD、历史证据隔离、远端附件校验 |
-| 客户端发行门禁 | 14 通过 | 缺平台、原生任务未执行、源码不符、hash、ZIP 路径与成员、公开清单字段 |
+| 客户端发行门禁 | 15 通过 | 缺平台、原生任务或桌面导出未执行、源码不符、hash、ZIP 路径与成员、公开清单字段 |
+| 原生包装契约 | 7 通过 | 原生边界、导出完成证据、真实 Markdown 字节与失败结果拒绝 |
 | Web PNG 发行检查 | 2 通过 | 实际 PNG 字节原样打包及伪 PNG 拒绝 |
 | 当前真实模型验收门禁逻辑 | 1 通过 | 验证器本身的回归；不代表真实模型已调用 |
 
@@ -25,7 +26,7 @@
 
 1. Web 报告必须绑定当前 commit 和版本，`dirty=false`、`real_service=true`，全部必需流程通过；截图摘要、尺寸和真实 PNG 头一致。
 2. 五个 controller target 的压缩包及逐文件 manifest 必须匹配当前执行源码和目标。
-3. 四个桌面 target、Android、iOS、Web 共七个 client artifact 必须齐全；每个原生客户端的 `authenticated_native_task` 必须为 `passed`。
+3. 四个桌面 target、Android、iOS、Web 共七个 client artifact 必须齐全；每个原生客户端的 `authenticated_native_task` 必须为 `passed`。桌面还必须实际点击导出，完成原生下载并核对 Markdown 内容、字节数和摘要，`conversation_export` 为 `passed` 后才可发布。
 4. Android 发行 ZIP 包含 APK；iOS 同时包含 Simulator 和设备 archive。嵌套清单覆盖所有文件，保留原始 LICENSE／NOTICE，拒绝不明路径、符号链接与摘要变化。
 5. 本地版本必须存在于目标 Git commit，HEAD 必须等于发布 commit。发布 tag 不覆盖，已存在的附件要下载并逐字节复核。
 

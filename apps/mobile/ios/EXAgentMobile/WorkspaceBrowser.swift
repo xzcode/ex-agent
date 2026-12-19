@@ -35,6 +35,14 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
+        // Read-only presentation capabilities: no native command bridge or additional authority.
+        let capabilities = WKUserScript(source: """
+            Object.defineProperty(window, '__EX_AGENT_NATIVE_CAPABILITIES__', {
+                value: Object.freeze({version: 1, platform: 'ios', conversationExport: 'preview', externalLinks: 'preview'}),
+                writable: false, configurable: false
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        configuration.userContentController.addUserScript(capabilities)
         self.webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         webView.navigationDelegate = self

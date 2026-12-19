@@ -3,10 +3,10 @@
     <string name="app_name">EX Agent</string>
     <string name="connections">Connections</string>
     <string name="connection_intro">Your projects, tasks and approvals, wherever you work.</string>
-    <string name="connection_help">Connect to your EX Agent HTTPS address, then pair this device using an invitation from that workspace.</string>
+    <string name="connection_help">Connect to your EX Agent HTTPS address, then sign in with your workspace access token.</string>
     <string name="connection_name">Connection name</string>
     <string name="connection_address">HTTPS address</string>
-    <string name="connection_placeholder">https://pilot.example.com:7443</string>
+    <string name="connection_placeholder">https://agent.example.com</string>
     <string name="save_connect">Save and connect</string>
     <string name="new_connection">New connection</string>
     <string name="saved_connections">Saved connections</string>
@@ -20,7 +20,7 @@
     <string name="reload">Reload page</string>
     <string name="retry">Retry connection</string>
     <string name="disconnect">Disconnect on this device</string>
-    <string name="clear_notice">Switching connections clears the current browser session on this device. Server tasks keep running. Use the workspace device settings to revoke a device.</string>
+    <string name="clear_notice">Switching connections clears the current browser session on this device. Tasks continue running on the server.</string>
     <string name="forget_notice">Remove this saved address? If it is connected, its local browser session will also be cleared. Server tasks keep running.</string>
     <string name="reload_notice">Reload this page? Unsent text in the current page may be lost. Submitted tasks keep running.</string>
     <string name="disconnect_notice">Clear the local browser session and return to connections? Server tasks keep running.</string>

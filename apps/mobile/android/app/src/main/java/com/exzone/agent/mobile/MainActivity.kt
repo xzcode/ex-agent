@@ -361,6 +361,20 @@ class MainActivity : ComponentActivity() {
             }
             override fun onPageFinished(v: WebView, url: String) {
                 if (!active() || !profile.address.allows(url) || retry?.visibility == View.VISIBLE) return
+                // Display capabilities only: this does not expose native commands or files.
+                // Check the live document as well as the callback URL to reject navigation races.
+                val origin = org.json.JSONObject.quote(profile.address.origin)
+                v.evaluateJavascript("""
+                    (() => {
+                        if (window.top !== window || location.origin !== $origin) return;
+                        if (!Object.prototype.hasOwnProperty.call(window, '__EX_AGENT_NATIVE_CAPABILITIES__')) {
+                            Object.defineProperty(window, '__EX_AGENT_NATIVE_CAPABILITIES__', {
+                                value: Object.freeze({version: 1, platform: 'android', conversationExport: 'preview', externalLinks: 'preview'}),
+                                writable: false, configurable: false
+                            });
+                        }
+                    })();
+                """.trimIndent(), null)
                 progress?.visibility = View.GONE; status?.visibility = View.GONE
                 CookieManager.getInstance().flush()
             }

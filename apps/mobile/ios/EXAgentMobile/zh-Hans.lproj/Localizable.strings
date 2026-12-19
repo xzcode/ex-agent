@@ -1,9 +1,9 @@
 "connections" = "连接";
 "connection_intro" = "随时查看项目、推进任务和处理审批。";
-"connection_help" = "连接你的 EX Agent HTTPS 地址，再使用工作台提供的邀请配对此设备。";
+"connection_help" = "连接你的 EX Agent HTTPS 地址，然后输入工作台访问口令。";
 "connection_name" = "连接名称";
 "connection_address" = "HTTPS 地址";
-"connection_placeholder" = "https://pilot.example.com:7443";
+"connection_placeholder" = "https://agent.example.com:7443";
 "new_connection" = "新建连接";
 "save_connect" = "保存并连接";
 "saved_connections" = "已保存的连接";
@@ -18,7 +18,7 @@
 "reload" = "重新加载页面";
 "retry" = "重试连接";
 "disconnect" = "在此设备断开";
-"clear_notice" = "切换连接会清除此设备当前的浏览器会话，服务端任务会继续运行。需要撤销设备权限时，请使用工作台的设备设置。";
+"clear_notice" = "切换连接会清除此设备当前的浏览器会话，服务端任务会继续运行。";
 "forget_notice" = "移除此地址？如果正在连接，还会清除本地浏览器会话，服务端任务会继续运行。";
 "reload_notice" = "重新加载此页面？当前页面中尚未发送的文字可能丢失，已提交的任务会继续运行。";
 "disconnect_notice" = "清除本地浏览器会话并返回连接页？服务端任务会继续运行。";

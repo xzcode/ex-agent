@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod backend;
+mod exports;
 use backend::Backend;
 use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
@@ -18,6 +19,7 @@ struct State {
     allow_exit: AtomicBool,
     smoke_started: AtomicBool,
     smoke_finished: AtomicBool,
+    exports: exports::Exports,
     exit_code: AtomicI32,
 }
 impl State {
@@ -129,6 +131,7 @@ fn main() {
             let navigation_state=setup_state.clone();
             let loaded_state=setup_state.clone();
             let title_state=setup_state.clone();
+            let download_state=setup_state.clone();
             let window=WebviewWindowBuilder::new(app,"main",WebviewUrl::App("index.html".into()));
             #[cfg(target_os="macos")]
             let window=window.title_bar_style(tauri::TitleBarStyle::Transparent).hidden_title(true);
@@ -136,9 +139,13 @@ fn main() {
                 .inner_size(1280.0,850.0).min_inner_size(820.0,580.0)
                 .data_directory(data.join("webview"))
                 .devtools(false)
+                .initialization_script(exports::CAPABILITIES)
                 .on_navigation(move |url| local_navigation(url,&navigation_state.origin.lock().unwrap()))
                 .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
-                .on_download(|_,_|false)
+                .on_download(move |webview,event| {
+                    let origin=download_state.origin.lock().unwrap().clone();
+                    download_state.exports.handle(webview,event,origin.as_deref(),ui_smoke)
+                })
                 .on_page_load(move |window,payload| {
                     if ui_smoke && payload.event()==tauri::webview::PageLoadEvent::Finished
                         && loaded_state.origin.lock().unwrap().as_deref()==Some(&payload.url().origin().ascii_serialization())
@@ -152,10 +159,10 @@ fn main() {
                 })
                 .on_document_title_changed(move |window,title| {
                     if ui_smoke && (title=="EX_AGENT_NATIVE_SMOKE_PASS" || title=="EX_AGENT_NATIVE_SMOKE_FAIL") {
-                        let passed=title=="EX_AGENT_NATIVE_SMOKE_PASS";
+                        let passed=title=="EX_AGENT_NATIVE_SMOKE_PASS" && title_state.exports.evidence().is_some();
                         title_state.exit_code.store(if passed{0}else{1},Ordering::Release);
                         title_state.smoke_finished.store(true,Ordering::Release);
-                        println!("{{\"nativeWebview\":\"{}\",\"checks\":[\"cookie-session\",\"csrf-origin\",\"native-controls\",\"selected-conversation\",\"visible-result\",\"session-create\",\"task-run\",\"submission-receipt\",\"event-cursor\",\"rendered-transcript\",\"confirmed-cleanup\"]}}",if passed{"passed"}else{"failed"});
+                        println!("{}",serde_json::json!({"nativeWebview":if passed{"passed"}else{"failed"},"checks":["cookie-session","csrf-origin","native-controls","selected-conversation","visible-result","session-create","task-run","submission-receipt","event-cursor","rendered-transcript","conversation-export","confirmed-cleanup"],"conversationExport":title_state.exports.evidence()}));
                         let handle=window.app_handle().clone();let finish=title_state.clone();
                         // Keep the actual successful window visible for the CI capture.
                         thread::spawn(move || { thread::sleep(Duration::from_secs(8));stop_for_exit(&handle,&finish); });
@@ -336,6 +343,22 @@ fn native_smoke_script() -> &'static str {
             .map(node=>node.matches('.tool-card')?'tool':'assistant');
           return order.join(',')==='tool,tool,assistant';
         }, 'Native tool and assistant transcript order is incorrect');
+
+        if (window.__EX_AGENT_NATIVE_CAPABILITIES__?.conversationExport !== 'downloads') throw new Error('Native export capability is missing');
+        (await control('[data-testid="session-options"]')).click();
+        const exported=new Promise((resolve,reject) => {
+          const timer=setTimeout(() => reject(new Error('Native export did not finish')),30000);
+          window.addEventListener('ex-agent-export-result', event => {
+            clearTimeout(timer);
+            if(event.detail?.status==='saved' && typeof event.detail.path==='string' && event.detail.path.endsWith('.md')) resolve(event.detail);
+            else reject(new Error('Native export failed'));
+          }, {once:true});
+        });
+        (await control('[data-testid="export-conversation"]')).click();
+        const saved=await exported;
+        await waitFor(() => document.querySelector('#toast')?.dataset.exportState==='saved'
+          && document.querySelector('#toast').textContent.includes(saved.path), 'Native export result did not reach the UI');
+        (await control('#modal .modal-header [data-action="close-modal"]')).click();
 
         prompt.blur();
         await pause(1800);

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,tomllib
 from pathlib import Path
+from installed_smoke import REQUIRED_CHECKS, verified_export_bytes
 ROOT=Path(__file__).resolve().parents[2]
 TARGETS={
  "x86_64-unknown-linux-gnu":("linux-x86_64",".deb"),
@@ -33,7 +34,7 @@ def main():
     name,suffix=TARGETS[args.target]
     destination=args.output/f"EX-Agent-{version}-{name}{suffix}"
     checks={}
-    temporary=Path(tempfile.mkdtemp(prefix="ex-agent-installed-"))
+    temporary=Path(tempfile.mkdtemp(prefix="ex-agent-installed-")).resolve()
     binary=None
     try:
         if "linux" in args.target:
@@ -74,7 +75,8 @@ def main():
         run([sys.executable,ROOT/"scripts/native/installed_smoke.py","--binary",binary,"--output",args.evidence/"webview","--revision",head],timeout=190)
         observed=json.loads((args.evidence/"webview/result.json").read_text( encoding="utf-8"))
         if (observed.get("status")!="passed" or observed.get("screenshot")!="captured"
-                or observed.get("commit")!=head or observed.get("exit_code")!=0):
+                or observed.get("commit")!=head or observed.get("exit_code")!=0
+                or not REQUIRED_CHECKS.issubset(set(observed.get("checks",[])))):
             raise ValueError("Native WebView/screenshot acceptance is incomplete")
         picture=args.evidence/"webview/desktop-workspace.png"
         if (not picture.is_file() or picture.is_symlink()
@@ -82,10 +84,18 @@ def main():
             raise ValueError("Native screenshot bytes differ from the installed application evidence")
         published_picture=args.output/f"EX-Agent-{version}-{name}-workspace.png"
         shutil.copyfile(picture,published_picture)
+        exported=observed.get("conversationExport")
+        if not isinstance(exported,dict) or exported.get("file")!="conversation.md":
+            raise ValueError("Native conversation export evidence is incomplete")
+        conversation=(args.evidence/"webview/conversation.md").absolute()
+        data=verified_export_bytes(exported,conversation)
+        published_conversation=args.output/f"EX-Agent-{version}-{name}-conversation.md"
+        with published_conversation.open("xb") as stream:stream.write(data)
         manifest={"schema":"ex-agent-native/v1","kind":"desktop","version":version,"commit":head,"target":args.target,
-                  "assets":{destination.name:digest(destination),published_picture.name:digest(published_picture)},
+                  "assets":{destination.name:digest(destination),published_picture.name:digest(published_picture),
+                            published_conversation.name:digest(published_conversation)},
                   "verification":{"package":"passed","smoke":"passed","authenticated_native_task":"passed",
-                                  "real_service":True,
+                                  "real_service":True,"conversation_export":"passed",
                                   "physical_device":"NOT_RUN","live_provider":"NOT_RUN","screenshot":observed["screenshot"],**checks},
                   "signing":{"production":"NOT_CONFIGURED","macos_notarized":False,"public_store_release":False}}
         (args.output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n", encoding="utf-8")

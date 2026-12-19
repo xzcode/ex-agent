@@ -52,7 +52,8 @@ class ClientReleaseTests(unittest.TestCase):
                 "kind": kind, "target": target, "version": VERSION, "commit": COMMIT,
                 "assets": {payload.name: identity(payload.read_bytes())},
                 "verification": {"package": "passed", "smoke": "passed",
-                                 "authenticated_native_task": "passed", "real_service": True},
+                                 "authenticated_native_task": "passed", "real_service": True,
+                                 **({"conversation_export": "passed"} if kind == "desktop" else {})},
                 "signing": {"development": True},
             }
             (directory / "manifest.json").write_text(json.dumps(manifest))
@@ -113,6 +114,18 @@ class ClientReleaseTests(unittest.TestCase):
             path.write_text(json.dumps(value))
         self.assertFalse((self.root / "dist").exists())
 
+    def test_incomplete_desktop_export_prevents_any_staging(self):
+        for _, target, artifact in (client for client in CLIENTS if client[0] == "desktop"):
+            path, value = self.manifest(artifact)
+            for status in (None, "failed", "NOT_RUN"):
+                value["verification"]["conversation_export"] = status
+                path.write_text(json.dumps(value))
+                with self.subTest(target=target, status=status), self.assertRaisesRegex(ReleaseError, "conversation export"):
+                    self.collect()
+            value["verification"]["conversation_export"] = "passed"
+            path.write_text(json.dumps(value))
+        self.assertFalse((self.root / "dist").exists())
+
     def test_public_summary_excludes_private_diagnostics(self):
         path, value = self.manifest("ex-agent-mobile-android")
         value["Authorization"] = "private-test-value"
@@ -124,6 +137,7 @@ class ClientReleaseTests(unittest.TestCase):
         summary = next(p for p in outputs if p.suffix == ".json").read_text()
         self.assertNotIn("private-test-value", summary)
         self.assertIn('"authenticated_native_task": "passed"', summary)
+        self.assertIn('"conversation_export": "passed"', summary)
 
     def test_corrupt_payload_rejected(self):
         path, value = self.manifest("ex-agent-mobile-ios")

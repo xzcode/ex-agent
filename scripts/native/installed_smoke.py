@@ -1,11 +1,39 @@
 """Launch an installed EX Agent app, verify its real WebView task flow and capture pixels."""
 from __future__ import annotations
-import argparse, hashlib, json, os, platform, subprocess, time
+import argparse, hashlib, json, os, platform, re, subprocess, time
 from pathlib import Path
 
 REQUIRED_CHECKS={"cookie-session","csrf-origin","native-controls","selected-conversation",
                  "visible-result","session-create","task-run","submission-receipt",
-                 "event-cursor","rendered-transcript","confirmed-cleanup"}
+                 "event-cursor","rendered-transcript","conversation-export","confirmed-cleanup"}
+
+def verified_export_bytes(value:dict,path:Path)->bytes:
+    if (not isinstance(value,dict) or value.get("status")!="saved"
+            or value.get("content_verified") is not True):
+        raise ValueError("Native export did not report a verified completed download")
+    if (not path.is_absolute() or path.suffix!=".md" or path.is_symlink()
+            or not path.is_file() or not 0<path.stat().st_size<=1_048_576):
+        raise ValueError("Native export evidence is not a bounded regular Markdown file")
+    data=path.read_bytes()
+    if (type(value.get("bytes")) is not int or value["bytes"]!=len(data)
+            or value.get("sha256")!=hashlib.sha256(data).hexdigest()):
+        raise ValueError("Native export bytes differ from the completed download evidence")
+    text=data.decode("utf-8")
+    if not text.startswith("# ") or "/chain" not in text or "600" not in text:
+        raise ValueError("Native export does not contain the actual smoke conversation")
+    return data
+
+def preserve_export(value:dict,output:Path)->dict:
+    if not isinstance(value,dict) or not isinstance(value.get("path"),str):
+        raise ValueError("Native export completion evidence is missing")
+    source=Path(value["path"])
+    if not re.fullmatch(r"ex-agent-conversation-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md",source.name):
+        raise ValueError("Native export did not use its generated destination filename")
+    data=verified_export_bytes(value,source)
+    destination=output/"conversation.md"
+    with destination.open("xb") as stream:
+        stream.write(data)
+    return {**value,"file":destination.name}
 
 def capture(output:Path)->str:
     try:
@@ -64,10 +92,16 @@ def main()->None:
         except Exception as error:
             (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","screenshot_error":str(error)})+"\n", encoding="utf-8")
             raise
+        try:
+            exported=preserve_export(observed.get("conversationExport"),args.output)
+        except Exception as error:
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","export_error":str(error)})+"\n", encoding="utf-8")
+            raise
     result={"commit":args.revision,"status":"passed","installed_native_task":"passed",
             "checks":observed["checks"],"screenshot":image,"live_provider":"NOT_RUN",
             "screenshot_sha256":hashlib.sha256(picture.read_bytes()).hexdigest(),
             "screenshot_width":width,"screenshot_height":height,
+            "conversationExport":exported,
             "physical_user_device":"NOT_RUN","exit_code":process.returncode}
     (args.output/"result.json").write_text(json.dumps(result,indent=2)+"\n", encoding="utf-8")
     print(json.dumps(result))

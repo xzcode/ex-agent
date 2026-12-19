@@ -20,3 +20,6 @@
 .topbar .connection-badge{border:0;background:transparent;min-height:36px;padding:5px 4px;border-radius:7px}.topbar .connection-badge:hover{background:var(--hover)}
 
 @media(max-width:760px){.topbar .mobile-brand,.topbar [data-action="toggle-inspector"]{display:none}.topbar-tools{gap:1px}}
+
+.field .text-preview{width:100%;max-height:48dvh;min-height:7rem;font-size:13px;overflow:auto;resize:vertical}
+@media(max-width:760px){.field .text-preview{font-size:16px;max-height:40dvh}}
