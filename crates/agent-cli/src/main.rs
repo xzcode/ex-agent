@@ -10,10 +10,11 @@ use agent_store_sqlite::SqliteStore;
 use application::{read_contract, require_host_path, Application, SetupOptions, PROFILE_PLAN_KEY};
 use config::Config;
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+mod presentation;
 
 const HELP: &str = "EX Agent M11–M30
 
@@ -234,6 +235,11 @@ async fn execute() -> Result<i32, String> {
     let Some(args) = Args::parse()? else {
         return Ok(0);
     };
+    // Preserve scripts and explicit event streams byte-for-byte at the presentation boundary.
+    let human = args.prompt.is_none()
+        && !args.events
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal();
     // Reject model-writable database paths before SQLite creates any directory,
     // file or WAL sidecar. Archive-only commands never execute workspace tools.
     if !args.list_sessions && !args.history && args.events_after.is_none() {
@@ -278,7 +284,7 @@ async fn execute() -> Result<i32, String> {
         return Err("saved session not found".into());
     }
     if args.history {
-        print_history(&saved.as_ref().unwrap().snapshot.history)?;
+        print_history(&saved.as_ref().unwrap().snapshot.history, false)?;
         return Ok(0);
     }
     if let Some(after) = args.events_after {
@@ -593,26 +599,30 @@ async fn execute() -> Result<i32, String> {
                 .activate_tools(app.initial_active.clone())
                 .map_err(|e| e.to_string())?;
         }
-        println!(
-            "Session: {} | storage: {}",
-            runtime.session_id(),
-            if store.is_some() { "sqlite" } else { "memory" }
-        );
-        println!(
-            "Connection: {} | {:?} | model: {}",
-            runtime.model().connection,
-            runtime.model().provider,
-            runtime.model().model
-        );
-        if let Some(plan) = &app.plan {
+        if human {
+            presentation::welcome(&runtime, &app, store.is_some());
+        } else {
             println!(
-                "Profile: {} | frozen references: {}",
-                plan.profile.name(),
-                plan.sources.len()
+                "Session: {} | storage: {}",
+                runtime.session_id(),
+                if store.is_some() { "sqlite" } else { "memory" }
             );
+            println!(
+                "Connection: {} | {:?} | model: {}",
+                runtime.model().connection,
+                runtime.model().provider,
+                runtime.model().model
+            );
+            if let Some(plan) = &app.plan {
+                println!(
+                    "Profile: {} | frozen references: {}",
+                    plan.profile.name(),
+                    plan.sources.len()
+                );
+            }
         }
         if !app.mcp_tools.is_empty() {
-            print_json("MCP candidates: ", &app.mcp_tools)?;
+            print_detail("MCP candidates: ", &app.mcp_tools, human)?;
         }
         if let Some(prompt) = &args.prompt {
             if runtime.has_pending_run() {
@@ -620,7 +630,7 @@ async fn execute() -> Result<i32, String> {
                     "pending run requires --resume without --prompt, or /resume or /abandon".into(),
                 );
             }
-            let report = run_prompt(&mut runtime, prompt, args.events).await;
+            let report = run_prompt(&mut runtime, prompt, args.events, human).await;
             let code = verified_exit_code(&app, &runtime, &report, frozen_contract.as_ref())?;
             return Ok(code);
         }
@@ -631,10 +641,10 @@ async fn execute() -> Result<i32, String> {
         }
         if args.resume.is_some() {
             if runtime.has_pending_run() {
-                let report = run_action(&mut runtime, None, args.events).await;
+                let report = run_action(&mut runtime, None, args.events, human).await;
                 exit_code = verified_exit_code(&app, &runtime, &report, frozen_contract.as_ref())?;
             } else if let Some(report) = runtime.last_report() {
-                print_report(report, None, args.events);
+                print_report(report, None, args.events, human);
                 exit_code = verified_exit_code(&app, &runtime, report, frozen_contract.as_ref())?;
             }
         } else if frozen_contract.is_some() {
@@ -644,6 +654,9 @@ async fn execute() -> Result<i32, String> {
         }
         println!("Type /help for commands. Ctrl-C cancels the current model request or tool.");
         loop {
+            if human {
+                println!();
+            }
             print!("You> ");
             io::stdout().flush().map_err(|_| "cannot flush terminal")?;
             let mut line = String::new();
@@ -658,9 +671,43 @@ async fn execute() -> Result<i32, String> {
             if line.is_empty() {
                 continue;
             }
+            // Slash-command validation is intentionally limited to the human terminal.
+            // Explicit literal prompts, pipe input and --prompt keep caller-owned text.
+            let normalized;
+            let line = if human && line.starts_with('/') {
+                if let Some((command, rest)) = line.split_once(char::is_whitespace) {
+                    normalized = format!("{command} {}", rest.trim_start());
+                    normalized.as_str()
+                } else {
+                    line
+                }
+            } else {
+                line
+            };
+            if human {
+                if let Some(prompt) = line.strip_prefix("/say ") {
+                    let report = run_prompt(&mut runtime, prompt, args.events, human).await;
+                    exit_code =
+                        verified_exit_code(&app, &runtime, &report, frozen_contract.as_ref())?;
+                    continue;
+                }
+                if let Some(error) = presentation::command_error(
+                    line,
+                    runtime.model().provider == ProviderKind::Mock,
+                ) {
+                    println!("{error}");
+                    continue;
+                }
+            }
             match line {
                 "/exit" | "/quit" => break,
+                "/help" if human => {
+                    presentation::help(runtime.model().provider == ProviderKind::Mock);
+                }
                 "/help" => print!("{HELP}"),
+                "/status" if human => {
+                    presentation::status(&runtime, &app, store.is_some())?;
+                }
                 "/status" => {
                     print_json("Status: ", &serde_json::json!({
                         "version": env!("CARGO_PKG_VERSION"),
@@ -681,19 +728,19 @@ async fn execute() -> Result<i32, String> {
                     Err(error) => eprintln!("Reset failed: {error}"),
                 },
                 "/resume" => {
-                    let report = run_action(&mut runtime, None, args.events).await;
+                    let report = run_action(&mut runtime, None, args.events, human).await;
                     exit_code =
                         verified_exit_code(&app, &runtime, &report, frozen_contract.as_ref())?;
                 }
                 "/pending" => {
-                    print_pending(&runtime)?;
+                    print_pending(&runtime, human)?;
                 }
                 _ if line.starts_with("/approve ") => {
                     match app.approve_pending(&runtime, line.trim_start_matches("/approve ").trim())
                     {
                         Ok(id) => {
                             println!("Exact action approved: {id}");
-                            let report = run_action(&mut runtime, None, args.events).await;
+                            let report = run_action(&mut runtime, None, args.events, human).await;
                             exit_code = verified_exit_code(
                                 &app,
                                 &runtime,
@@ -711,7 +758,7 @@ async fn execute() -> Result<i32, String> {
                     }
                     Err(error) => eprintln!("Abandon failed: {error}"),
                 },
-                "/profile" => print_json("Profile: ", &app.plan)?,
+                "/profile" => print_detail("Profile: ", &app.plan, human)?,
                 _ if line.starts_with("/verify ") => {
                     let result = app
                         .workspace
@@ -741,7 +788,10 @@ async fn execute() -> Result<i32, String> {
                         }
                     }
                 }
-                "/history" => print_history(runtime.history())?,
+                "/history" => print_history(runtime.history(), human)?,
+                "/stats" if human => {
+                    presentation::stats("Session usage", runtime.session_stats());
+                }
                 "/stats" => print_json("Session stats: ", runtime.session_stats())?,
                 "/tools" => {
                     for definition in runtime
@@ -749,14 +799,14 @@ async fn execute() -> Result<i32, String> {
                         .map_err(|e| e.to_string())?
                         .definitions()
                     {
-                        print_json("Tool: ", &definition)?;
+                        print_detail("Tool: ", &definition, human)?;
                     }
                 }
                 _ if line == "/discover" || line.starts_with("/discover ") => {
                     for descriptor in
                         runtime.discover_tools(line.strip_prefix("/discover").unwrap().trim())
                     {
-                        print_json("Tool: ", &descriptor)?;
+                        print_detail("Tool: ", &descriptor, human)?;
                     }
                 }
                 _ if line == "/activate" || line.starts_with("/activate ") => {
@@ -771,12 +821,13 @@ async fn execute() -> Result<i32, String> {
                     }
                     let names = if names == ["none"] { Vec::new() } else { names };
                     match runtime.activate_tools(names) {
-                        Ok(()) => print_json(
+                        Ok(()) => print_detail(
                             "Active tools: ",
                             &runtime
                                 .active_tools()
                                 .map_err(|e| e.to_string())?
                                 .definitions(),
+                            human,
                         )?,
                         Err(error) => eprintln!("Activation failed: {error}"),
                     }
@@ -806,8 +857,24 @@ async fn execute() -> Result<i32, String> {
                     }
                 }
                 "/connections" => {
+                    if human {
+                        println!("Connections (* current)");
+                    }
                     for (name, connection) in &config.connections {
-                        println!("{name}: {:?} / {}", connection.provider, connection.model);
+                        if human {
+                            let selected = if name == &runtime.model().connection {
+                                "*"
+                            } else {
+                                " "
+                            };
+                            println!(
+                                "  {selected} {name} · {} · {}",
+                                presentation::provider_name(connection.provider),
+                                connection.model
+                            );
+                        } else {
+                            println!("{name}: {:?} / {}", connection.provider, connection.model);
+                        }
                     }
                 }
                 _ if line.starts_with("/switch") => {
@@ -837,7 +904,7 @@ async fn execute() -> Result<i32, String> {
                     }
                 }
                 _ => {
-                    let report = run_prompt(&mut runtime, line, args.events).await;
+                    let report = run_prompt(&mut runtime, line, args.events, human).await;
                     exit_code =
                         verified_exit_code(&app, &runtime, &report, frozen_contract.as_ref())?;
                 }
@@ -899,11 +966,11 @@ fn verified_exit_code(
     }
     Ok(0)
 }
-fn print_pending(runtime: &Runtime) -> Result<(), String> {
+fn print_pending(runtime: &Runtime, human: bool) -> Result<(), String> {
     match runtime.pending_approval().map_err(|e| e.to_string())? {
         Some(pending) => {
             let fingerprint = pending.prepared.fingerprint(&pending.execution);
-            print_json("Pending approval: ", &pending)?;
+            print_detail("Pending approval: ", &pending, human)?;
             println!("Approval fingerprint: {fingerprint}");
             println!("Review the exact tool, arguments and scope, then use /approve {fingerprint} or --resume with --approve-pending {fingerprint}.");
         }
@@ -925,7 +992,19 @@ fn print_json<T: serde::Serialize>(prefix: &str, value: &T) -> Result<(), String
     );
     Ok(())
 }
-fn print_history(history: &[ConversationItem]) -> Result<(), String> {
+fn print_detail<T: serde::Serialize>(prefix: &str, value: &T, human: bool) -> Result<(), String> {
+    if human {
+        println!(
+            "{}\n{}",
+            prefix.trim_end(),
+            serde_json::to_string_pretty(value).map_err(|_| "cannot encode output")?
+        );
+        Ok(())
+    } else {
+        print_json(prefix, value)
+    }
+}
+fn print_history(history: &[ConversationItem], human: bool) -> Result<(), String> {
     println!("Current model-visible history; use /events for the durable audit of failed or abandoned tasks.");
     for (index, item) in history.iter().enumerate() {
         let value = match item {
@@ -940,7 +1019,7 @@ fn print_history(history: &[ConversationItem]) -> Result<(), String> {
                 serde_json::json!({"index": index, "role": "tool", "result": result})
             }
         };
-        print_json("History: ", &value)?;
+        print_detail("History: ", &value, human)?;
     }
     Ok(())
 }
@@ -988,10 +1067,20 @@ impl StreamedAnswer {
     }
 }
 
-async fn run_prompt(runtime: &mut Runtime, prompt: &str, events: bool) -> agent_core::RunReport {
-    run_action(runtime, Some(prompt), events).await
+async fn run_prompt(
+    runtime: &mut Runtime,
+    prompt: &str,
+    events: bool,
+    human: bool,
+) -> agent_core::RunReport {
+    run_action(runtime, Some(prompt), events, human).await
 }
-async fn run_action(runtime: &mut Runtime, prompt: Option<&str>, events: bool) -> RunReport {
+async fn run_action(
+    runtime: &mut Runtime,
+    prompt: Option<&str>,
+    events: bool,
+    human: bool,
+) -> RunReport {
     let cancellation = CancellationToken::new();
     let signal = cancellation.clone();
     let ctrl_c = tokio::spawn(async move {
@@ -1001,6 +1090,9 @@ async fn run_action(runtime: &mut Runtime, prompt: Option<&str>, events: bool) -
     });
     let mut streamed = StreamedAnswer::default();
     let mut line_open = false;
+    if human {
+        println!("\nWorking · Ctrl-C cancels the current model request or tool.\n");
+    }
     let mut sink = |event: RuntimeEvent| {
         let delta = match &event.event {
             RuntimeEventKind::Model {
@@ -1033,21 +1125,23 @@ async fn run_action(runtime: &mut Runtime, prompt: Option<&str>, events: bool) -
     if line_open {
         println!();
     }
-    print_report(&report, Some(&streamed), events);
+    print_report(&report, Some(&streamed), events, human);
     if report.reason == "approval_required" {
-        if let Err(error) = print_pending(runtime) {
+        if let Err(error) = print_pending(runtime, human) {
             eprintln!("Pending action inspection failed: {error}");
         }
     }
     report
 }
-fn print_report(report: &RunReport, streamed: Option<&StreamedAnswer>, events: bool) {
+fn print_report(report: &RunReport, streamed: Option<&StreamedAnswer>, events: bool, human: bool) {
     if let Some(text) = &report.final_answer {
         if streamed.is_none_or(|streamed| streamed.needs_authoritative_answer(events, text)) {
             println!("Assistant: {text}");
         }
     }
-    if let Ok(json) = serde_json::to_string(&report) {
+    if human {
+        presentation::report(report);
+    } else if let Ok(json) = serde_json::to_string(&report) {
         println!("Run report: {json}");
     }
 }

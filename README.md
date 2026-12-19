@@ -1,5 +1,7 @@
 # EX Agent
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A Rust-native, general-purpose Agent Harness, developed from first principles.
 
 **Status:** M11–M30 is implemented in a 20-crate Rust workspace. The **1.0.0** release promotes the implementation independently verified on OpenAI Responses / `gpt-6-luna`. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline builds five native controller targets; execution Workers currently require Linux. The [live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office, with verified tool feedback, an actual failing-then-passing code test, and independently checked files. Other providers and models retain their separately documented verification status. M01–M10 remain standalone and unchanged.
@@ -23,6 +25,14 @@ cargo run --locked -p agent-cli -- --config /absolute/path/agent.toml --connecti
 Config validation does not read credentials or make network requests. Selecting a non-mock connection and sending a prompt makes real API requests. Custom endpoint origins require an explicit credential variable; HTTPS and certificate verification are enforced, except for explicitly enabled local HTTP connections.
 
 Interactive commands include `/status`, `/connections`, `/tools`, `/stats`, `/reset`, `/switch NAME reset|visible`, `/resume`, `/abandon`, `/history`, `/events AFTER [LIMIT]`, `/discover QUERY`, `/activate NAME...` and `/exit`. `--version` reports the binary version without reading credentials. Provider switches occur between runs. `visible` transfers only user messages and final visible answers; neither mode transfers raw replay or tool transcripts. Failed switches preserve the current connection and history.
+
+### Terminal experience
+
+When both input and output are terminals, launching without `--prompt` or `--events` shows a compact session overview, grouped `/help`, readable `/status` and `/stats`, and a summary after each run. The current connection is marked in `/connections`. Mock mode is explicitly labeled as an offline simulation; missing usage remains unknown. `/pending` shows the complete action as indented JSON and retains the exact approval fingerprint.
+
+In this human terminal mode, a misspelled slash command stays local and does not contact the model. Use `/say TEXT` to send literal text that begins with a slash, for example `/say /path/to/file needs review`. All existing mock scenario commands remain available when the selected provider is mock. These input conveniences do not introduce a full-screen TUI.
+
+Piped or redirected input/output, `--prompt`, and `--events` retain the existing output prefixes, single-line JSON records, prompt semantics and exit codes. Use `--events` when a terminal consumer needs the original structured stream. EX Pilot uses the public API, so its graphical interface does not depend on this CLI formatting. See [CLI UX verification and handoff](docs/CLI-UX-VERIFICATION.md) for the separate offline checks; these do not replace the M30 live-provider evidence.
 
 ## Save and resume a session
 
