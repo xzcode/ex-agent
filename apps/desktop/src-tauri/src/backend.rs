@@ -177,7 +177,8 @@ impl Backend {
         } else {
             "ex-agent-service"
         });
-        let mut child = Command::new(executable)
+        let mut command = Command::new(executable);
+        command
             .args(["--desktop", "--data-dir"])
             .arg(data)
             .arg("--assets")
@@ -185,7 +186,16 @@ impl Backend {
             .env("EX_AGENT_DESKTOP_BOOTSTRAP", &nonce)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Keep the console service's redirected pipes without opening a
+            // Terminal window over the native workbench.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| format!("Cannot start the bundled EX Agent service: {e}"))?;
         let pid = child.id();

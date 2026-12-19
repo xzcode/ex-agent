@@ -212,7 +212,7 @@ function exAgentApp() {
         </header>
         <div id="workspace" class="workspace">
           <section class="chat-column">
-            <div id="conversation" class="conversation-scroll" tabindex="-1" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <div id="conversation" class="conversation-scroll" role="region" tabindex="-1" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
             <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}${label('jumpLatest')}</button>
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <form id="composer-form" class="composer">
@@ -478,8 +478,13 @@ function exAgentApp() {
     modal.dataset.kind=kind;
     modal.className='modal'+(kind==='command'?' command-modal':'');
     modal.innerHTML=`<div class="modal-shell"><div class="modal-header"><div><h2 id="modal-title">${h(title)}</h2>${subtitle?`<p>${h(subtitle)}</p>`:''}</div>${iconButton('close-modal','close','close')}</div><div class="modal-body">${body}</div>${footer?`<div class="modal-footer">${footer}</div>`:''}</div>`;
-    modal.setAttribute('aria-labelledby','modal-title');modal.showModal();
-    const node=focus?modal.querySelector(focus):modal.querySelector('input,select,button');
+    modal.setAttribute('aria-labelledby','modal-title');
+    let node=focus?modal.querySelector(focus):modal.querySelector('input,select,button');
+    if(node?.tagName==='SELECT'&&matchMedia('(pointer: coarse)').matches){
+      // Choose focus before opening so iOS does not present its native select menu.
+      node=modal.querySelector('#modal-title');node.tabIndex=-1;node.setAttribute('autofocus','');
+    }
+    modal.showModal();
     node?.focus();
   }
   function closeModal(restore=true) {

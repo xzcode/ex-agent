@@ -17,6 +17,7 @@ struct VisibilityReport: Codable {
     let language: String
     let valid: Bool
     let checks: [String: Bool]
+    let usesCPUOnly: Bool
     let recognitionLanguages: [String]
     let recognizedText: [TextLine]
     let brandRecognitionLanguages: [String]
@@ -32,6 +33,9 @@ func recognitionRequest(languages: [String]) -> VNRecognizeTextRequest {
     request.recognitionLevel = .accurate
     request.recognitionLanguages = languages
     request.usesLanguageCorrection = false
+    // Hosted macOS may not provide the virtual GPU scaler. Keep the same
+    // accurate OCR and visibility gates on Vision's supported CPU backend.
+    request.usesCPUOnly = true
     return request
 }
 
@@ -74,7 +78,8 @@ do {
     }
     let checks = ["brandTitle": brand, "pageTitle": page, "localizedCTA": action, "systemBannerClear": !banner]
     let report = VisibilityReport(language: language, valid: checks.values.allSatisfy { $0 },
-                                  checks: checks, recognitionLanguages: languages, recognizedText: lines,
+                                  checks: checks, usesCPUOnly: request.usesCPUOnly && brandRequest.usesCPUOnly,
+                                  recognitionLanguages: languages, recognizedText: lines,
                                   brandRecognitionLanguages: ["en-US"], brandRecognizedText: brandLines)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
