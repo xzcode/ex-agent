@@ -1,6 +1,6 @@
 """Install the actual desktop package and produce an exact-source distribution manifest."""
 from __future__ import annotations
-import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,tomllib
+import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,time,tomllib
 from pathlib import Path
 from installed_smoke import REQUIRED_CHECKS, verified_export_bytes
 ROOT=Path(__file__).resolve().parents[2]
@@ -17,6 +17,33 @@ def one(paths):
     found=list(paths)
     if len(found)!=1:raise ValueError("Expected one native package, got "+str(found))
     return found[0]
+def create_dmg(staging:Path,destination:Path,evidence:Path)->None:
+    for attempt in range(1,4):
+        # staging.parent belongs to this invocation's fresh TemporaryDirectory.
+        # Each attempt gets a new output; no existing image or mounted volume is touched.
+        image=staging.parent/f"dmg-attempt-{attempt}.dmg"
+        if image.exists() or image.is_symlink():raise ValueError("Owned DMG attempt output already exists")
+        command=["hdiutil","create","-volname","EX Agent","-srcfolder",str(staging),"-format","UDZO",str(image)]
+        try:
+            result=subprocess.run(command,timeout=240,capture_output=True,text=True,encoding="utf-8",errors="replace")
+        except subprocess.TimeoutExpired as error:
+            output=(error.stdout or b"")+b"\n"+(error.stderr or b"")
+            (evidence/f"dmg-create-{attempt}.log").write_bytes(output+b"\nDMG creation timed out; not retried.\n")
+            raise
+        (evidence/f"dmg-create-{attempt}.log").write_text(result.stdout+result.stderr,encoding="utf-8")
+        if result.stdout:print(result.stdout,end="",flush=True)
+        if result.stderr:print(result.stderr,end="",file=sys.stderr,flush=True)
+        if result.returncode==0:
+            with image.open("rb") as built,destination.open("xb") as published:
+                shutil.copyfileobj(built,published)
+            return
+        busy="hdiutil: create failed - Resource busy" in result.stderr.splitlines()
+        if result.returncode!=1 or not busy or attempt==3:
+            raise subprocess.CalledProcessError(result.returncode,command,output=result.stdout,stderr=result.stderr)
+        # subprocess.run has reaped the failed process. Only this exact transient
+        # error is retried; checksum, signature, installation and UI gates still follow.
+        print(f"DMG creation attempt {attempt} exited with Resource busy; retrying in 3 seconds",flush=True)
+        time.sleep(3)
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--target",choices=TARGETS,required=True)
@@ -55,7 +82,7 @@ def main():
             staging=temporary/"image";staging.mkdir()
             run(["ditto",app,staging/"EX Agent.app"])
             os.symlink("/Applications",staging/"Applications")
-            run(["hdiutil","create","-volname","EX Agent","-srcfolder",staging,"-ov","-format","UDZO",destination],timeout=240)
+            create_dmg(staging,destination,args.evidence)
             run(["hdiutil","verify",destination],timeout=120)
             mount=temporary/"mounted";mount.mkdir()
             run(["hdiutil","attach","-nobrowse","-readonly","-mountpoint",mount,destination])

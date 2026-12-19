@@ -2,11 +2,18 @@
 """Regression coverage for the simulator device-family mismatch seen in native CI."""
 import importlib.util
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("mobile_ios_smoke", Path(__file__).with_name("mobile-ios-smoke.py"))
 smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
+
+auth_spec = importlib.util.spec_from_file_location("mobile_ios_auth_smoke", Path(__file__).with_name("mobile-ios-auth-smoke.py"))
+auth_smoke = importlib.util.module_from_spec(auth_spec)
+auth_spec.loader.exec_module(auth_smoke)
 
 
 class SimulatorSelectionTests(unittest.TestCase):
@@ -36,6 +43,30 @@ class SimulatorSelectionTests(unittest.TestCase):
     def test_no_compatible_iphone_is_an_explicit_failure(self):
         with self.assertRaisesRegex(RuntimeError, "compatible iPhone"):
             smoke.select_phone([self.runtime], [self.ipod], {})
+
+
+class NativeLogRedactionTests(unittest.TestCase):
+    token = "fixture-credential-for-redaction-regression-only-0123456789"
+
+    def test_complete_and_abbreviated_secure_typing_values_are_redacted(self):
+        output = (f"Type '{self.token[:18]}...' into \"Access token\" SecureTextField\n"
+                  f"Type '{self.token}' into SecureTextField\n"
+                  "Type '/chain' into TextView\n")
+        sanitized = auth_smoke.sanitized_test_output(output, self.token)
+        self.assertNotIn(self.token[:18], sanitized)
+        self.assertEqual(sanitized.count("[redacted]"), 2)
+        self.assertIn("Type '/chain' into TextView", sanitized)
+
+    def test_timeout_bytes_are_redacted_before_becoming_public_logs(self):
+        output = f"Type '{self.token[:18]}...' into \"Access token\" SecureTextField\n".encode()
+        error = subprocess.TimeoutExpired(["xcodebuild"], 900, output=output, stderr=self.token.encode())
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "authenticated-task.log"
+            with patch.object(auth_smoke.subprocess, "run", side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, "exceeded 900 seconds"):
+                    auth_smoke.test_command(["xcodebuild"], self.token, log)
+            self.assertNotIn(self.token[:18], log.read_text())
+            self.assertEqual(log.read_text().count("[redacted]"), 2)
 
 
 if __name__ == "__main__":

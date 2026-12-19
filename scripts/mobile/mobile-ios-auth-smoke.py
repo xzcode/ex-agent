@@ -27,6 +27,14 @@ APP = "com.exzone.agent.mobile"
 RUNNER = "com.exzone.agent.mobile.uitests.xctrunner"
 
 
+def sanitized_test_output(output: str, token: str) -> str:
+    # XCTest abbreviates long typeText values, so replacing the full token alone
+    # does not redact the credential prefix in its SecureTextField action log.
+    output = output.replace(token, "[redacted]")
+    return re.sub(r"(?m)(\bType )(['\"])[^\r\n]*?\2(?= into [^\r\n]*SecureTextField\b)",
+                  r"\1'[redacted]'", output)
+
+
 def test_command(arguments: list[str], token: str, log: Path) -> None:
     """Never publish the private test credential in command output or exceptions."""
     try:
@@ -35,9 +43,9 @@ def test_command(arguments: list[str], token: str, log: Path) -> None:
         def decoded(value):
             return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
         output = decoded(error.stdout) + "\n" + decoded(error.stderr)
-        log.write_text(output.replace(token, "[redacted]"))
+        log.write_text(sanitized_test_output(output, token))
         raise RuntimeError("Native iOS task test exceeded 900 seconds; sanitized build log retained") from None
-    log.write_text((result.stdout + "\n" + result.stderr).replace(token, "[redacted]"))
+    log.write_text(sanitized_test_output(result.stdout + "\n" + result.stderr, token))
     if result.returncode:
         raise RuntimeError("Native iOS task test failed; see sanitized authenticated-task.log")
 
@@ -138,10 +146,23 @@ def main() -> None:
                                    "tls_verification": "platform-default",
                                    "application_trust_configuration": "unchanged"}}})
     except Exception as error:
+        captured = False
         try:
-            simctl("io", device, "screenshot", str((args.output / "auth-failure.png").resolve()))
+            container = Path(simctl("get_app_container", device, RUNNER, "data").strip()) / "Documents"
+            source = container / "native-auth-state.png"
+            if source.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                shutil.copyfile(source, args.output / "auth-failure.png")
+                captured = True
+            controls = container / "native-auth-controls.json"
+            if controls.is_file():
+                shutil.copyfile(controls, args.output / "auth-controls.json")
         except Exception:
             pass
+        if not captured:
+            try:
+                simctl("io", device, "screenshot", str((args.output / "auth-failure.png").resolve()))
+            except Exception:
+                pass
         (args.output / "auth-failure.json").write_text(json.dumps({"status": "failed",
             "sourceRevision": args.revision, "error": str(error)}, indent=2) + "\n")
         raise

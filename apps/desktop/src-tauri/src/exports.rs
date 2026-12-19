@@ -9,8 +9,13 @@ pub const CAPABILITIES: &str = r#"Object.defineProperty(window,'__EX_AGENT_NATIV
 
 #[derive(Default)]
 pub struct Exports {
-    pending: Mutex<HashMap<String, PathBuf>>,
+    pending: Mutex<HashMap<String, PendingExport>>,
     evidence: Mutex<Option<Value>>,
+}
+
+struct PendingExport {
+    path: PathBuf,
+    directory_source: &'static str,
 }
 
 fn allowed_blob(url: &Url, current: &Url, origin: Option<&str>) -> bool {
@@ -43,6 +48,20 @@ fn destination(directory: &Path) -> Result<PathBuf, String> {
         return Err("The export destination already exists".into());
     }
     Ok(path)
+}
+
+fn downloads_directory(
+    configured: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Result<(PathBuf, &'static str), String> {
+    if let Some(directory) = configured {
+        return Ok((directory, "configured"));
+    }
+    // Minimal Linux desktops may have no XDG_DOWNLOAD_DIR entry. Only an
+    // unresolved system directory uses the native home default; write failures
+    // in an explicitly configured directory must never choose another target.
+    home.map(|directory| (directory.join("Downloads"), "home-default"))
+        .ok_or_else(|| "The system Downloads directory is unavailable".into())
 }
 
 fn notify(webview: &Webview, origin: &str, url: &Url, saved: bool, path: Option<&Path>) {
@@ -81,15 +100,32 @@ impl Exports {
                     return false;
                 }
                 let origin = origin.expect("validated owned origin");
-                let path = webview
-                    .app_handle()
-                    .path()
-                    .download_dir()
-                    .map_err(|error| error.to_string())
-                    .and_then(|directory| destination(&directory));
-                let path = match path {
+                let resolver = webview.app_handle().path();
+                let configured = resolver.download_dir().ok();
+                let home = if configured.is_none() {
+                    resolver.home_dir().ok()
+                } else {
+                    None
+                };
+                let (directory, directory_source) = match downloads_directory(configured, home) {
+                    Ok(directory) => directory,
+                    Err(_) => {
+                        if smoke {
+                            eprintln!("Native export: system Downloads directory is unavailable");
+                        }
+                        notify(&webview, origin, &url, false, None);
+                        return false;
+                    }
+                };
+                if smoke {
+                    eprintln!("Native export: directory_source={directory_source}");
+                }
+                let path = match destination(&directory) {
                     Ok(path) => path,
                     Err(_) => {
+                        if smoke {
+                            eprintln!("Native export: cannot prepare a new Downloads destination");
+                        }
                         notify(&webview, origin, &url, false, None);
                         return false;
                     }
@@ -100,17 +136,36 @@ impl Exports {
                     notify(&webview, origin, &url, false, None);
                     return false;
                 }
-                pending.insert(url.as_str().to_owned(), path.clone());
+                pending.insert(
+                    url.as_str().to_owned(),
+                    PendingExport {
+                        path: path.clone(),
+                        directory_source,
+                    },
+                );
                 *target = path;
+                if smoke {
+                    eprintln!("Native export: owned Blob download accepted");
+                }
                 true
             }
             DownloadEvent::Finished { url, success, .. } => {
                 // macOS does not provide the finished path. Use only our own
                 // accepted destination, never a renderer-supplied path.
-                let Some(path) = self.pending.lock().unwrap().remove(url.as_str()) else {
+                let Some(PendingExport {
+                    path,
+                    directory_source,
+                }) = self.pending.lock().unwrap().remove(url.as_str())
+                else {
                     return false;
                 };
                 let mut saved = success && path.is_file();
+                if smoke {
+                    eprintln!(
+                        "Native export: finished success={success}, file_exists={}",
+                        path.is_file()
+                    );
+                }
                 if saved && smoke {
                     saved = match std::fs::read(&path) {
                         Ok(bytes) => {
@@ -127,11 +182,20 @@ impl Exports {
                                 *self.evidence.lock().unwrap() = Some(json!({
                                     "status":"saved", "path":path.to_string_lossy(),
                                     "sha256":sha256, "bytes":bytes.len(), "content_verified":true,
+                                    "directory_source":directory_source,
                                 }));
+                            }
+                            if !valid {
+                                eprintln!(
+                                    "Native export: saved Markdown content did not match the task"
+                                );
                             }
                             valid
                         }
-                        Err(_) => false,
+                        Err(_) => {
+                            eprintln!("Native export: saved Markdown could not be read");
+                            false
+                        }
                     };
                 }
                 if let Some(origin) = origin {
@@ -196,5 +260,34 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "previous export");
         assert!(destination(Path::new("relative-downloads")).is_err());
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn configured_downloads_take_precedence_and_only_missing_configuration_uses_home() {
+        let home =
+            std::env::temp_dir().join(format!("ex-agent-download-home-{}", uuid::Uuid::new_v4()));
+        let configured = home.join("Chosen downloads");
+        let (directory, source) =
+            downloads_directory(Some(configured.clone()), Some(home.clone())).unwrap();
+        assert_eq!(directory, configured);
+        assert_eq!(source, "configured");
+        let (directory, source) = downloads_directory(None, Some(home.clone())).unwrap();
+        assert_eq!(directory, home.join("Downloads"));
+        assert_eq!(source, "home-default");
+        assert!(downloads_directory(None, None).is_err());
+        std::fs::create_dir_all(&home).unwrap();
+        // An unusable configured target is a failure, not permission to save
+        // elsewhere. A regular file deterministically blocks directory creation.
+        std::fs::write(&configured, "existing user file").unwrap();
+        let (directory, source) =
+            downloads_directory(Some(configured.clone()), Some(home.clone())).unwrap();
+        assert_eq!(source, "configured");
+        assert!(destination(&directory).is_err());
+        assert!(!home.join("Downloads").exists());
+        assert_eq!(
+            std::fs::read_to_string(configured).unwrap(),
+            "existing user file"
+        );
+        std::fs::remove_dir_all(home).unwrap();
     }
 }
