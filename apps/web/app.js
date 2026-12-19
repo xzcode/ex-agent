@@ -212,7 +212,7 @@ function exAgentApp() {
         </header>
         <div id="workspace" class="workspace">
           <section class="chat-column">
-            <div id="conversation" class="conversation-scroll" role="region" tabindex="-1" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <div id="conversation" class="conversation-scroll" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
             <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}${label('jumpLatest')}</button>
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <form id="composer-form" class="composer">
@@ -507,7 +507,7 @@ function exAgentApp() {
       <div id="create-error" class="form-error" role="alert" hidden></div>
       <p class="small muted">${label('sessionBinding')}</p>
     </form>`;
-    showModal('new-session',t('newSession'),body,{subtitle:t('newSessionHint'),footer:button('close-modal','cancel')+button('create-session','createSession',{className:'primary',testId:'create-session'}),focus:'#session-model',context:{id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch}});
+    showModal('new-session',t('newSession'),body,{subtitle:t('newSessionHint'),footer:button('close-modal','cancel')+button('create-session','createSession',{className:'primary',testId:'create-session'}),focus:'.modal-header [data-action="close-modal"]',context:{id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch}});
     const updateEnvironments=()=>{
       const profile=$('#session-profile').value,select=$('#session-environment');
       const previous=select.value;

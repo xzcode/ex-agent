@@ -2,7 +2,9 @@
 
 本候选版引入 EX Agent 自己的桌面、Web、Android 和 iOS 客户端，推进 M31–M38 产品阶段。客户端直接连接本仓库服务，原 M11–M30 引擎、持久化与精确审批继续共用。完整发布必须通过当前提交的工程、真实界面与原生安装验收；候选版保留 prerelease 标记。
 
-本文件记录本候选版的实现与交付范围。各平台是否已通过安装、界面和认证任务验收，以该次构建的验收记录及分发清单为准；发布流水线只有在同一提交的全部强制产物通过后才公开候选版。里程碑状态见 [ENGINE_ROADMAP.md](ENGINE_ROADMAP.md)。
+本文件记录本候选版的实现与交付范围。各平台是否已通过安装、界面和认证任务验收，以该次构建的验收记录及分发清单为准；发布流水线只有在同一提交的全部强制产物通过后才公开候选版。里程碑状态见 [ENGINE_ROADMAP.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/ENGINE_ROADMAP.md)。
+
+下载安装与模型、宿主配置见[客户端快速开始](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/CLIENT-QUICKSTART.md)。原始界面截图与产物校验清单随 Release 附件提供。
 
 ## 独立工作台与交互
 
@@ -27,10 +29,10 @@ Android Kotlin 与 iOS SwiftUI 工程具有独立产品身份、连接管理、�
 
 ## 验收与支持边界
 
-当前 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json) 为 `pending`，没有当前源码的真实模型通过声明。浏览器与原生界面验收使用实际服务、Runtime 和工具，模型决定由确定性 mock 或本机协议 fixture 提供。历史 [M30 报告](M30-LIVE-ACCEPTANCE.json) 原样保留，不用于放行当前稳定版。
+当前 [LIVE-ACCEPTANCE.json](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/LIVE-ACCEPTANCE.json) 为 `pending`，没有当前源码的真实模型通过声明。浏览器与原生界面验收使用实际服务、Runtime 和工具，模型决定由确定性 mock 或本机协议 fixture 提供。历史 [M30 报告](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/M30-LIVE-ACCEPTANCE.json) 原样保留，不用于放行当前稳定版。
 
 本候选版的手机分发目标为 Android 开发签名 APK、iOS 模拟器应用和未签名设备归档。iOS 真机安装／TestFlight 需要 Apple 签名，macOS 预览尚无 Developer ID 公证，Android 生产签名与商店发布分别记录。模拟器通过不能代替真机或商店验收。
 
 本地受限工作区及进程执行仍以 Linux 为执行端，macOS／Windows 使用宿主配置的 Linux Worker。主机模型、项目与 Worker 的管理配置仍由宿主文件承担，当前 GUI 选择已经配置的连接。不同服务的数据不会自动合并。M01–M10 冻结课程保持独立。
 
-使用、构建、验收与下载范围参见 [CLIENTS.md](CLIENTS.md)、[clients-native.md](clients-native.md)、[M31–M38 计划](M31-M38-PLAN.md)及[发布指南](RELEASE.md)。
+使用、构建、验收与下载范围参见 [CLIENTS.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/CLIENTS.md)、[clients-native.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/clients-native.md)、[M31–M38 计划](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/M31-M38-PLAN.md)及[发布指南](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/RELEASE.md)。
