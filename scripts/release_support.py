@@ -19,11 +19,12 @@ TARGETS = (
 )
 BINARIES = ("ex-agent", "ex-agent-service", "ex-agent-worker")
 PACKAGE_FILES = (
-    "README.md", "config.example.toml", "service.example.toml", "worker.example.json",
+    "README.md", "README.zh-CN.md", "config.example.toml", "service.example.toml", "worker.example.json",
     "docs/ENGINE_GUIDE.md", "docs/api.md", "docs/workers.md", "docs/scheduler.md",
-    "docs/RELEASE.md", "docs/M26-M30-ACCEPTANCE.md", "docs/M30-RELEASE-NOTES.md",
+    "docs/RELEASE.md", "docs/RELEASE-NOTES.md", "docs/CLI-UX-VERIFICATION.md",
+    "docs/M26-M30-ACCEPTANCE.md", "docs/M30-RELEASE-NOTES.md", "docs/M30-LIVE-ACCEPTANCE.json",
 )
-EVIDENCE_PATH = "docs/M30-LIVE-ACCEPTANCE.json"
+EVIDENCE_PATH = "docs/LIVE-ACCEPTANCE.json"
 CHECKS = ("basic", "coding", "office")
 SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/live_acceptance.py", "scripts/release_support.py")
 HEX_SHA = re.compile(r"[0-9a-f]{64}")

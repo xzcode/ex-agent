@@ -8,6 +8,7 @@ on:
       - 'config.example.toml'
       - 'crates/**'
       - 'scripts/check_architecture.py'
+      - 'scripts/check_cli_ux.py'
       - 'scripts/package_release.py'
       - 'scripts/publish_release.py'
       - 'scripts/release_support.py'
@@ -15,6 +16,8 @@ on:
       - 'scripts/test_live_acceptance.py'
       - 'scripts/live_acceptance.py'
       - 'docs/M30-LIVE-ACCEPTANCE.json'
+      - 'docs/LIVE-ACCEPTANCE.json'
+      - 'docs/RELEASE-NOTES.md'
       - 'service.example.toml'
       - 'worker.example.json'
       - '.github/workflows/engine.yml'
@@ -26,6 +29,7 @@ on:
       - 'config.example.toml'
       - 'crates/**'
       - 'scripts/check_architecture.py'
+      - 'scripts/check_cli_ux.py'
       - 'scripts/package_release.py'
       - 'scripts/publish_release.py'
       - 'scripts/release_support.py'
@@ -33,6 +37,8 @@ on:
       - 'scripts/test_live_acceptance.py'
       - 'scripts/live_acceptance.py'
       - 'docs/M30-LIVE-ACCEPTANCE.json'
+      - 'docs/LIVE-ACCEPTANCE.json'
+      - 'docs/RELEASE-NOTES.md'
       - 'service.example.toml'
       - 'worker.example.json'
       - '.github/workflows/engine.yml'
@@ -101,6 +107,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test runtime, workers, child agents, API, recovery and both task profiles
         run: cargo test --workspace --locked
+      - name: Verify interactive CLI, scripted output and exact approvals through a PTY
+        run: python3 scripts/check_cli_ux.py
       - name: Demonstrate dependent tools
         run: cargo run --locked -p agent-cli -- --demo --prompt /chain --events
       - name: Demonstrate error feedback and validate configuration

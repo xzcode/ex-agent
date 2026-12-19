@@ -158,6 +158,38 @@ class ReleaseTests(unittest.TestCase):
             support.verify_archive(archive, version="1.0.0-rc.1", commit=self.commit, target=target,
                                    fingerprint=self.fingerprint, evidence=None)
 
+    def test_current_candidate_evidence_cannot_inherit_historical_m30_pass(self):
+        historical = self.evidence()
+        self.write("docs/M30-LIVE-ACCEPTANCE.json", json.dumps(historical))
+        with self.assertRaisesRegex(support.ReleaseError, "requires live-provider acceptance evidence"):
+            support.load_acceptance(self.root, required=True)
+
+        pending = {"schema_version": 1, "status": "pending", "checks": {}}
+        self.write(support.EVIDENCE_PATH, json.dumps(pending))
+        self.assertEqual(len(self.package_all()), 10)
+        archive = self.root / "dist" / support.archive_name("1.0.0-rc.1", support.TARGETS[-1])
+        with zipfile.ZipFile(archive) as package:
+            prefix = "ex-agent-1.0.0-rc.1-" + support.TARGETS[-1] + "/"
+            self.assertEqual(json.loads(package.read(prefix + "manifest.json"))["live_provider_acceptance"], "pending")
+            self.assertEqual(json.loads(package.read(prefix + support.EVIDENCE_PATH)), pending)
+            self.assertEqual(json.loads(package.read(prefix + "docs/M30-LIVE-ACCEPTANCE.json")), historical)
+
+        for name in ("Cargo.toml", "Cargo.lock"):
+            path = self.root / name
+            self.write(name, path.read_text(encoding="utf-8").replace("1.0.0-rc.1", "1.0.0"))
+        with self.assertRaisesRegex(support.ReleaseError, "stable release requires a passed"):
+            package_release.package_release(self.root, support.TARGETS[0], self.root / "binaries", self.root / "stable-dist")
+
+        for name in ("Cargo.toml", "Cargo.lock"):
+            path = self.root / name
+            self.write(name, path.read_text(encoding="utf-8").replace('version = "1.0.0"', 'version = "1.0.0-rc.1"', 1))
+        self.write(support.EVIDENCE_PATH, json.dumps(historical))
+        self.write("crates/agent-example/src/lib.rs", "pub fn value() -> u8 { 2 }\n")
+        self.git("add", "crates/agent-example/src/lib.rs")
+        self.git("commit", "-qm", "new candidate implementation")
+        with self.assertRaisesRegex(support.ReleaseError, "tested and current sources"):
+            package_release.package_release(self.root, support.TARGETS[0], self.root / "binaries", self.root / "stale-rc-dist")
+
     def test_missing_and_bad_assets_stop_before_any_github_mutation(self):
         assets = self.package_all()
         checksum = next(path for path in assets if path.name.endswith(".sha256"))
@@ -181,6 +213,9 @@ class ReleaseTests(unittest.TestCase):
         creates = [args for args in github.calls if args[:2] == ("release", "create")]
         self.assertEqual(len(creates), 1)
         self.assertIn("--verify-tag", creates[0])
+        self.assertEqual(creates[0][creates[0].index("--notes-file") + 1], "docs/RELEASE-NOTES.md")
+        self.assertIn("--prerelease", creates[0])
+        self.assertIn("--latest=false", creates[0])
         self.assertEqual(sum(args[:2] == ("release", "download") for args in github.calls), 2)
         github.corrupt_download = True
         with patch.object(publish_release, "gh", github), self.assertRaisesRegex(support.ReleaseError, "checksum"):

@@ -4,7 +4,11 @@
 
 A Rust-native, general-purpose Agent Harness, developed from first principles.
 
-**Status:** M11–M30 is implemented in a 20-crate Rust workspace. The **1.0.0** release promotes the implementation independently verified on OpenAI Responses / `gpt-6-luna`. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline builds five native controller targets; execution Workers currently require Linux. The [live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office, with verified tool feedback, an actual failing-then-passing code test, and independently checked files. Other providers and models retain their separately documented verification status. M01–M10 remain standalone and unchanged.
+**Current development version: 1.0.1-rc.1.** This candidate adds terminal usability improvements after the published **1.0.0** release. Its [current live-acceptance record](docs/LIVE-ACCEPTANCE.json) is **pending**, with no completed checks. Offline CLI tests do not certify this candidate for a stable release. See the [current release notes](docs/RELEASE-NOTES.md) and [release gates](docs/RELEASE.md).
+
+M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline targets five native controllers; execution Workers currently require Linux. M01–M10 remain standalone and unchanged.
+
+The historical **1.0.0** implementation was independently verified on OpenAI Responses / `gpt-6-luna`. Its unchanged [M30 live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office, with verified tool feedback, an actual failing-then-passing code test, and independently checked files. That report is bound to its tested source and does not validate the new candidate. Other providers and models retain their separately documented verification status.
 
 ## Run the engine
 
@@ -32,7 +36,7 @@ When both input and output are terminals, launching without `--prompt` or `--eve
 
 In this human terminal mode, a misspelled slash command stays local and does not contact the model. Use `/say TEXT` to send literal text that begins with a slash, for example `/say /path/to/file needs review`. All existing mock scenario commands remain available when the selected provider is mock. These input conveniences do not introduce a full-screen TUI.
 
-Piped or redirected input/output, `--prompt`, and `--events` retain the existing output prefixes, single-line JSON records, prompt semantics and exit codes. Use `--events` when a terminal consumer needs the original structured stream. EX Pilot uses the public API, so its graphical interface does not depend on this CLI formatting. See [CLI UX verification and handoff](docs/CLI-UX-VERIFICATION.md) for the separate offline checks; these do not replace the M30 live-provider evidence.
+Piped or redirected input/output, `--prompt`, and `--events` retain the existing output prefixes, single-line JSON records, prompt semantics and exit codes. Use `--events` when a terminal consumer needs the original structured stream. EX Pilot uses the public API, so its graphical interface does not depend on this CLI formatting. See [CLI UX verification and handoff](docs/CLI-UX-VERIFICATION.md) for the offline checks and their source scope. Current candidate acceptance and historical M30 evidence are recorded separately.
 
 ## Save and resume a session
 

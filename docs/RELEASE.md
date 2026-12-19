@@ -1,4 +1,10 @@
-# M30：构建、部署与发布
+# 构建、部署与发布
+
+## 当前版本与历史证据
+
+当前开发版本为 **1.0.1-rc.1**，包含已发布 v1.0.0 之后的 CLI 体验改进。当前发布说明使用 [RELEASE-NOTES.md](RELEASE-NOTES.md)，验收入口使用 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json)。当前记录为 `pending`、检查项为空，只允许按候选版规则构建；它不是新的稳定版，也没有新的真实模型通过声明。
+
+历史 [M30 发布说明](M30-RELEASE-NOTES.md)及 [M30 真实模型报告](M30-LIVE-ACCEPTANCE.json)原样保留，记录 v1.0.0 的发布及其被测源码。历史报告的 `passed` 不参与当前版本的验收判定。候选包同时携带当前说明、英文与中文 README、[CLI 离线验证说明](CLI-UX-VERIFICATION.md)和原 M30 历史文件，便于核对每份证据的范围。
 
 ## 支持范围
 
@@ -45,11 +51,13 @@ API 详见 [api.md](api.md)，Worker 详见 [workers.md](workers.md)，嵌入式
 
 ## 发布门禁
 
-`engine.yml` 先进行完整 Linux 工程门禁，然后在五个平台构建原生二进制、测试可移植 Core/调度/存储并运行 CLI 接口。`package_release.py` 写入准确版本、commit、target、能力说明和逐文件 SHA-256。只有全部平台产物存在、总校验和匹配且内嵌 manifest 与本次 commit 一致，发布脚本才创建 GitHub Release。
+`engine.yml` 先进行完整 Linux 工程门禁，包括通过实际 PTY 核对 CLI 人类展示、脚本输出和确切审批；随后在五个平台构建原生二进制、测试可移植 Core/调度/存储并运行 CLI 接口。`package_release.py` 写入准确版本、commit、target、能力说明和逐文件 SHA-256。只有全部平台产物存在、总校验和匹配且内嵌 manifest 与本次 commit 一致，发布脚本才创建 GitHub Release。
 
 已有 tag 指向其他 commit 时发布失败，不能覆盖。发布操作串行执行；已有 Release 必须处于已发布状态并具有全部正确附件，未完成的 draft 或上传不当作成功。RC 显式标记 prerelease，不能冒充稳定版。
 
-稳定版要求另有真实模型验收记录，Basic、Coding、Office 三项分别通过且清理已确认。记录绑定被测 commit 和源码指纹，发布时同时核对 Git 历史与当前源码。指纹只规范化本工作区的发布版本号及文本换行，因此允许相同实现从 RC 提升为稳定版；Rust 代码、依赖版本、构建配置或 live 验收脚本变化都使旧证据失效。缺少凭据不会被 mock 测试代替。
+稳定版要求当前 `docs/LIVE-ACCEPTANCE.json` 有真实模型验收记录，Basic、Coding、Office 三项分别通过且清理已确认。记录绑定被测 commit 和源码指纹，发布时同时核对 Git 历史与当前源码。指纹只规范化本工作区的发布版本号及文本换行，因此允许相同实现从 RC 提升为稳定版；Rust 代码、依赖版本、构建配置或 live 验收脚本变化都使旧证据失效。缺少凭据不会被 mock 测试代替。
+
+当前记录为 `pending` 时，RC 可以接受完整离线工程门禁并产出开发候选包，稳定版仍被拒绝。当前记录一旦声称 `passed`，RC 与稳定版都必须验证其源码指纹；过时的通过记录不能通过更改版本号来沿用。`scripts/test_release.py` 实际构造 Git 历史和五种压缩包，回归验证历史 M30 报告隔离、pending 的 RC/稳定版分支，以及过时 passed 记录对 RC 的拒绝。
 
 ## 单独运行真实模型验收
 
@@ -62,7 +70,7 @@ EX_AGENT_MODEL=gpt-6-luna
 EX_AGENT_API_KEY=YOUR_PRIVATE_KEY
 ```
 
-以上为已完成本批真实验收的 OpenAI Responses 配置；模型仍需在自己的账号中可用。使用 Chat Completions 兼容服务时，Provider 改为 `chat_completions` 并填写该服务的实际 API 基础地址；其他协议可使用 `anthropic` 或 `gemini`，地址必须对应实际协议。确认账号、模型及测试费用后，在待验收的确切 Git commit 上构建服务，并运行：
+以上为历史 M30 验收使用的 OpenAI Responses 配置示例；模型仍需在自己的账号中可用，当前候选版没有借此声明已完成真实验收。使用 Chat Completions 兼容服务时，Provider 改为 `chat_completions` 并填写该服务的实际 API 基础地址；其他协议可使用 `anthropic` 或 `gemini`，地址必须对应实际协议。确认账号、模型及测试费用后，在待验收的确切 Git commit 上构建服务，并运行：
 
 ```sh
 cargo build --locked -p agent-service
@@ -70,12 +78,12 @@ python3 scripts/live_acceptance.py --service-binary target/debug/ex-agent-servic
   --root /private/ex-agent-live --prepare-only
 python3 scripts/live_acceptance.py --service-binary target/debug/ex-agent-service \
   --root /private/ex-agent-live --credentials-file /private/credentials.env \
-  --report /private/m30-live-report.json
+  --report /private/live-report.json
 ```
 
 `--prepare-only` 启动实际 HTTP 服务并创建三个 Profile 会话，模型请求数保持零。实际验收分别核对工具链算术、先失败后修复再通过的隔离 Python 测试、真实 Markdown/CSV 及独立求和。审批器只允许固定测试命令、指定文件及校验过的内容，测试文件不得修改。每次使用新的私有目录，中断任务不自动重放。
 
-脚本只输出脱敏报告，原始事件、服务日志和模型资料留在私有目录。发布前把实际通过的脱敏记录保存为 `docs/M30-LIVE-ACCEPTANCE.json` 并审阅；不要提交凭据、原始日志或服务数据库。
+脚本只输出脱敏报告，原始事件、服务日志和模型资料留在私有目录。需要发布稳定版时，把当前源码实际通过的脱敏记录保存为 `docs/LIVE-ACCEPTANCE.json` 并审阅；历史 `docs/M30-LIVE-ACCEPTANCE.json` 保持不变。不要提交凭据、原始日志或服务数据库。
 
 标准托管 runner 的架构依据：[GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。发布命令语义依据：[gh release create](https://cli.github.com/manual/gh_release_create)。
 

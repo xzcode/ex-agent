@@ -101,7 +101,7 @@ def publish_release(root: Path, repo: str, commit: str) -> None:
     retained = release is not None
     if release is None:
         command = ["release", "create", tag, "--repo", repo, "--verify-tag",
-                   "--title", f"EX Agent {version}", "--notes-file", "docs/M30-RELEASE-NOTES.md"]
+                   "--title", f"EX Agent {version}", "--notes-file", "docs/RELEASE-NOTES.md"]
         if prerelease:
             command.extend(["--prerelease", "--latest=false"])
         command.extend(str(path) for path in assets)

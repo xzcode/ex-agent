@@ -4,7 +4,9 @@
 
 从基础协议和自主运行循环构建的 Rust 通用 Agent 执行引擎。
 
-**当前状态：** M11–M30 已在包含 20 个 crate 的 Rust 工作区实现，版本为 **1.0.0**。OpenAI Responses / `gpt-6-luna` 的 Basic、Coding、Office 真实验收已独立记录；[真实模型报告](docs/M30-LIVE-ACCEPTANCE.json) 包含 14 次模型请求、工具反馈、实际失败后修复通过的代码测试及独立产物检查。其他 provider 和模型的验证状态分别记录。原 M01–M10 教学项目保持独立。
+**当前开发版本：1.0.1-rc.1。** 这是已发布 **1.0.0** 之后的命令行体验改进候选版。[当前真实模型验收记录](docs/LIVE-ACCEPTANCE.json) 明确为 **pending**，检查项为空；离线 CLI 验证不构成新版本的稳定发布或真实模型验收。参见[当前发布说明](docs/RELEASE-NOTES.md)与[发布门禁](docs/RELEASE.md)。
+
+M11–M30 已在包含 20 个 crate 的 Rust 工作区实现。历史 **1.0.0** 的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 真实验收独立记录在原样保留的 [M30 报告](docs/M30-LIVE-ACCEPTANCE.json)：包含 14 次模型请求、工具反馈、实际失败后修复通过的代码测试及独立产物检查。这份证据绑定原被测源码，不能作为当前候选版的新验收。其他 provider 和模型的验证状态分别记录。原 M01–M10 教学项目保持独立。
 
 本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API 以及 EX Pilot 的结构化接入共用同一 Runtime。发布流程构建五种原生控制器目标；实际工作区执行端目前需要 Linux。
 
@@ -47,7 +49,7 @@ cargo run --locked -p agent-cli -- --config /absolute/path/agent.toml --connecti
 
 这种交互模式会就地提示拼错的斜杠命令，不把它发送给模型。选用 mock provider 时，已有 `/chain`、`/recover` 等演示命令继续有效。`/pending` 使用缩进 JSON 展示完整动作，指纹不缩短、不改写。
 
-管道、输入或输出重定向、`--prompt` 和 `--events` 保留原有输出前缀、单行 JSON、输入语义及退出码。需要在终端读取原结构化流时使用 `--events`。EX Pilot 通过公共 API 接入，它的图形界面不依赖 CLI 文本格式。此次命令行改进的离线证据与交接见 [CLI-UX-VERIFICATION.md](docs/CLI-UX-VERIFICATION.md)，不替代 M30 真实模型验收。
+管道、输入或输出重定向、`--prompt` 和 `--events` 保留原有输出前缀、单行 JSON、输入语义及退出码。需要在终端读取原结构化流时使用 `--events`。EX Pilot 通过公共 API 接入，它的图形界面不依赖 CLI 文本格式。此次命令行改进的离线证据及源码范围见 [CLI-UX-VERIFICATION.md](docs/CLI-UX-VERIFICATION.md)；当前候选版验收与历史 M30 证据分别记录。
 
 连接切换必须选择 `reset` 或 `visible`：前者清空模型上下文，后者只转移用户消息和最终可见回答；两者均不转移 provider 原始 replay 或工具记录。切换失败保留原连接及上下文。
 
