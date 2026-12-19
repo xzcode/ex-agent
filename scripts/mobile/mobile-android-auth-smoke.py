@@ -66,6 +66,32 @@ def field_value(tree: ET.Element, description: str, value: str) -> bool:
     return item is not None and item.get("text") == value
 
 
+def task_composer(tree: ET.Element) -> ET.Element | None:
+    # Android's WebView accessibility dump can omit a textarea's HTML id,
+    # aria-label and placeholder. Match its actual native role only inside
+    # the selected conversation, with no dialog and an actual submit control.
+    seen = set()
+    for view in nodes(tree):
+        if view in seen or view.get("class") != "android.webkit.WebView":
+            continue
+        children = list(nodes(view))
+        seen.update(children)
+        if any(item.get("class") == "android.app.Dialog" for item in children):
+            continue
+        if not any(re.fullmatch(r"session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+                                item.get("text", "")) for item in children):
+            continue
+        if not any(item.get("class") == "android.widget.Button"
+                   and item.get("text") == "Send task" for item in children):
+            continue
+        inputs = [item for item in children if item.get("class") == "android.widget.EditText"
+                  and item.get("enabled") == "true" and item.get("clickable") == "true"
+                  and item.get("password") == "false"]
+        if len(inputs) == 1:
+            return inputs[0]
+    return None
+
+
 def wait_for(predicate, label: str, path: Path, seconds: int = 60) -> ET.Element:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -249,18 +275,16 @@ def exercise(origin: str, token: str, output: Path) -> dict:
     tree = wait_for(lambda t: find(t, "Create conversation") is not None,
                     "the actual new-conversation dialog", output / "auth-07-session.xml")
     tap(find(tree, "Create conversation"))
-    prompt_label = "Describe the task you want to complete…"
-
-    def prompt(t: ET.Element):
-        return next((n for n in nodes(t) if n.get("class") == "android.widget.EditText"
-                     and (prompt_label in [n.get("text"), n.get("content-desc")]
-                          or n.get("resource-id", "").split("/")[-1] == "prompt")), None)
-
-    tree = wait_for(lambda t: prompt(t) is not None, "the task composer", output / "auth-08-composer.xml")
-    tap(prompt(tree))
+    tree = wait_for(lambda t: task_composer(t) is not None, "the task composer", output / "auth-08-composer.xml")
+    tap(task_composer(tree))
+    wait_for(lambda t: (item := task_composer(t)) is not None and item.get("focused") == "true",
+             "focus in the actual task composer", output / "auth-08-composer-focus.xml")
     adb("shell", "input", "text", "/chain")
+    wait_for(lambda t: (item := task_composer(t)) is not None and item.get("text") == "/chain",
+             "the exact task in the actual composer", output / "auth-08-task-entered.xml")
     adb("shell", "input", "keyevent", "4")
-    tree = wait_for(lambda t: find(t, "Send task") is not None,
+    tree = wait_for(lambda t: find(t, "Send task") is not None
+                             and (item := task_composer(t)) is not None and item.get("text") == "/chain",
                     "the task submit control", output / "auth-09-send.xml")
     tap(find(tree, "Send task"))
 
