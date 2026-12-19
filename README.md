@@ -4,9 +4,11 @@
 
 An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**Current development version: 1.1.0-rc.1.** The M31–M38 client work is maintained in this repository. Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+**Released development candidate: 1.1.0-rc.1.** M31–M38 is complete within the RC delivery scope. [Download this RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1), review the [release source `5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501) and [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544), or read the [final acceptance record](docs/M31-M38-ACCEPTANCE.md).
 
-**First run:** [Downloads, installation and model/host setup (中文)](docs/CLIENT-QUICKSTART.md).
+Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+
+**First run:** [Downloads, installation and model/host setup (中文)](docs/CLIENT-QUICKSTART.md). Controller archives include this guide; native installer users can use the online guide.
 
 ## Independent clients
 
@@ -16,16 +18,16 @@ An independent Agent application for desktop, Web, Android and iOS, powered by a
 | macOS Intel / Apple Silicon | Separate DMG packages | Bundled service; configured Linux Worker for workspace operations |
 | Linux x86_64 | Desktop DEB package | Bundled service; local execution requires supported kernel isolation |
 | Web | Static client in the service and a separate Web ZIP | The connected EX Agent service |
-| Android | Independent application; development APK | HTTPS connection to an EX Agent service |
-| iOS | Independent application; simulator build and unsigned device archive | HTTPS connection to an EX Agent service; device installation requires Apple signing |
+| Android | Independent application; debug APK | HTTPS connection to an EX Agent service |
+| iOS | Independent application; Simulator app and unsigned device archive | HTTPS connection to an EX Agent service; device installation requires Apple signing |
 
-The workbench includes session search, model/profile/environment selection, task transcripts, tool activity, exact-action approval, session naming and archiving, light/dark themes, Chinese/English, keyboard navigation and phone layouts. Devices connected to the same service share its durable sessions and events. A missing network acknowledgement remains unresolved until the original request can be checked; the interface does not silently submit it again.
+The workbench includes session search, model/profile/environment selection, task transcripts, tool activity, exact-action approval, session naming and archiving, light/dark themes, Chinese/English, keyboard navigation and phone layouts. Devices connected to the same service share its durable sessions and events. Each desktop instance owns its local loopback service and private state; its temporary address is not a phone endpoint, and separate services do not merge their sessions. A missing network acknowledgement remains unresolved until the original request can be checked; the interface does not silently submit it again.
 
 A fresh desktop installation starts an explicitly labeled offline model. Send `/chain` to execute the real local tool feedback loop and obtain 600. Actual model connections are configured by the host, with credentials outside the project. The UI selects permitted connections; it does not store model API keys or invent an available model.
 
-Release publication requires the five controller targets, four desktop installers, Android, iOS and the Web client from the same commit. Native acceptance must complete an authenticated task inside the installed application. Release assets include original browser/native screenshots and checksums when those gates pass. [Downloads and exact release status](https://github.com/xzcode/ex-agent/releases).
+The [published RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) contains the five controller targets and seven client artifact groups: four desktop targets, Web, Android and iOS. Native acceptance completed authenticated tasks inside the installed applications; the four desktop targets also verified actual Markdown downloads. Original browser/native screenshots, manifests and checksums are attached to the release. All required results and artifacts are bound to 5849e7fd11ce7db007b87413b576a47227338501.
 
-The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native task tests exercise the real engine and tools but do not certify this candidate against a live provider. Apple signing, production Android signing, physical-device and store distribution status are recorded separately in the packages. See [release gates and platform limits](docs/RELEASE.md).
+The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native tests exercise the real engine and tools but do not certify this candidate against a live provider. Android uses a debug signing certificate; iOS provides a Simulator app and an unsigned device archive, without a signed IPA or TestFlight distribution; macOS packages are not notarized. Mobile acceptance used emulators/simulators. Physical-device validation, production signing and app-store publication have not been completed for this RC. See [release gates and platform limits](docs/RELEASE.md).
 
 ## Interface previews
 
@@ -34,6 +36,8 @@ Original captures of EX Agent's actual Web client on desktop and phone viewports
 ![EX Agent desktop workbench, Chinese dark theme](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
 
 [Phone conversation](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+
+Native application captures from the same release source: [macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png). Mobile captures use the Android emulator and iOS simulator; the macOS capture is from the CI runner.
 
 ## Shared engine and historical evidence
 

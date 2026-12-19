@@ -1,49 +1,116 @@
 {
   "schema": "ex-agent-interface-previews/v1",
   "version": "1.1.0-rc.1",
-  "capture_type": "actual Web browser, desktop and phone viewports",
-  "source_state": "development working tree; exact Web asset hashes below",
+  "capture_type": "actual Web browser desktop and phone viewports; original native application captures are listed separately",
+  "source_state": "clean CI checkout; original captures precede the documentation-only commit",
+  "source_commit": "5849e7fd11ce7db007b87413b576a47227338501",
+  "source_run": 50530176544,
+  "source_url": "https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501",
+  "run_url": "https://github.com/xzcode/ex-agent/actions/runs/50530176544",
   "live_provider": "not_run",
   "model": "deterministic local fixtures",
   "screenshots": [
     {
       "file": "ex-agent-desktop-conversation-zh-dark.png",
-      "sha256": "7460ced856167a0e1f4b2992b680b1e4906e1c6e1ae53747e6869925864615e7",
-      "bytes": 115600,
+      "sha256": "f561094e222a11f1ade350234045fd9b39cce1071299382adf073f96f8556a04",
+      "bytes": 122028,
       "width": 1440,
       "height": 1000,
       "language": "zh",
       "theme": "dark",
-      "original": true
+      "original": true,
+      "job_id": 155914681502,
+      "run_attempt": 1
     },
     {
       "file": "ex-agent-mobile-conversation-zh-light.png",
-      "sha256": "04fc6531a0a5c8cac17014201bcd7b73ecb6617593db359571b605492a95ff4c",
-      "bytes": 45975,
+      "sha256": "1bc8b7b721cba4843f8ab3d8c1c146239b48a92dc64504bd308c79858d2a61bf",
+      "bytes": 46819,
       "width": 390,
       "height": 844,
       "language": "zh",
       "theme": "light",
-      "original": true
+      "original": true,
+      "job_id": 155914681502,
+      "run_attempt": 1
     },
     {
       "file": "ex-agent-mobile-approval-zh-light.png",
-      "sha256": "b3f41698bf1f6e633384933b2b44c07e5b6ea1d14ac8cd82f21e2fb72eb82e34",
-      "bytes": 74981,
+      "sha256": "db9292f96b7451ee2b6666bfb22444e96a7e18ec634fb60bd4403eddf0cd40c7",
+      "bytes": 75457,
       "width": 390,
       "height": 844,
       "language": "zh",
       "theme": "light",
-      "original": true
+      "original": true,
+      "job_id": 155914681502,
+      "run_attempt": 1
     }
   ],
+  "web_acceptance": {
+    "job_id": 155914681502,
+    "run_attempt": 1,
+    "report_sha256": "5a3bf936daff9a0a556a80647553308ed3d86066e4a26d0b7f4d8612a8e26c8f",
+    "dirty": false,
+    "real_service": true,
+    "browser_sandbox": true
+  },
   "web_sources": {
     "apps/web/index.html": "f4ee86a3b4a4edc6ceb9d576b5204d17f50f70604a48625dc058ccca4643876c",
-    "apps/web/app.js": "a374fa14eb7edcfb4b031821245527ef2891dfb7ae8ff1706311979c6cdab6e9",
+    "apps/web/app.js": "3057016e568de4df65bef5d449016179124e0f4a5038c448d9f108665be22c57",
     "apps/web/domain.js": "1114c684775ee7f7c68293fb320c3190b410a53466282cb2b7ef05205b4d7027",
     "apps/web/markdown.js": "90220f2f2ff95678645e5e52b717d97a19af79939af40604fc2e667d4970ad5b",
-    "apps/web/i18n.js": "3570d9ac86c049b7070f2bd80dfd299e20bfd847dd803e56fd35a064e5664557",
-    "apps/web/styles.css": "e14e2038e5b465f3ae3764ea30f953167c62c2cc265d8d5982c549f56ad8393d",
+    "apps/web/i18n.js": "3e4dcb5891aa9fffaec5a5933820dd4dae2b31e03105fd789eb3d6681a8628ee",
+    "apps/web/styles.css": "545cd2c97139507da04691ea8aecff7fb81469533ceb45732935413767dd224f",
     "apps/web/icon.svg": "08aff6aa1f235c73f7a83659f13076e889754a3eb4506b4523d2475826720e58"
-  }
+  },
+  "native_screenshots": [
+    {
+      "file": "ex-agent-android-native-conversation.png",
+      "sha256": "38a69a03445c8789c42e9674df40cce93b081e26d5fc86ce9c94636e3413b350",
+      "bytes": 154684,
+      "width": 1080,
+      "height": 2400,
+      "original": true,
+      "source_commit": "5849e7fd11ce7db007b87413b576a47227338501",
+      "run_id": 50530176544,
+      "job_id": 155914681766,
+      "artifact_id": 17327195653,
+      "capture_type": "original Android emulator native WebView screenshot after authenticated task",
+      "physical_user_device": "not_run",
+      "run_attempt": 1
+    },
+    {
+      "file": "ex-agent-macos-arm64-native-workspace.png",
+      "sha256": "e9eb2a8b69a5ebc74f6a9d1a9eece78fcef549f15d173dbe58e0b31e3c43fd90",
+      "bytes": 151504,
+      "width": 1024,
+      "height": 768,
+      "original": true,
+      "source_commit": "5849e7fd11ce7db007b87413b576a47227338501",
+      "run_id": 50530176544,
+      "job_id": 155914681918,
+      "artifact_id": 17326667696,
+      "capture_type": "original macOS ARM CI desktop screenshot after installed native task and Markdown export",
+      "physical_user_device": "not_run",
+      "run_attempt": 1
+    },
+    {
+      "file": "ex-agent-ios-native-task.png",
+      "sha256": "3efea21eea0d32f9613464612206ebbedbe2e338e8fbc96276015f265c239c17",
+      "bytes": 213310,
+      "width": 1206,
+      "height": 2622,
+      "original": true,
+      "source_commit": "5849e7fd11ce7db007b87413b576a47227338501",
+      "run_id": 50530176544,
+      "job_id": 155918700799,
+      "run_attempt": 2,
+      "capture_type": "actual-native-ios-simulator-authenticated-task",
+      "physical_user_device": "not_run",
+      "artifact_id": 17327681761
+    }
+  ],
+  "release_url": "https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1",
+  "published_at": "2026-12-19T19:59:54Z"
 }
