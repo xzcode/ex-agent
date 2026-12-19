@@ -122,6 +122,32 @@ def task_composer(tree: ET.Element) -> ET.Element | None:
     return None
 
 
+def keyboard_visible(tree: ET.Element) -> bool:
+    return any(window.get("type") == "TYPE_INPUT_METHOD" for window in tree.iter("window"))
+
+
+def completed_task_context(tree: ET.Element) -> bool:
+    items = list(nodes(tree))
+    return (not keyboard_visible(tree)
+            and not any(item.get("class") == "android.app.Dialog" for item in items)
+            and any(item.get("class") == "android.view.View" and item.get("text") == "/chain" for item in items)
+            and any(item.get("text") == "Completed" for item in items))
+
+
+def visible_final_answer(tree: ET.Element) -> bool:
+    if not completed_task_context(tree):
+        return False
+    # Read actual native accessibility text on the Results page. A number in
+    # another pane or the task title cannot satisfy the final-answer check.
+    values = [item.get("text", "").strip() for item in nodes(tree)]
+    heading = next((index for index, value in enumerate(values) if value.casefold() == "final answer"), None)
+    if heading is None:
+        return False
+    section = values[heading + 1:]
+    end = next((index for index, value in enumerate(section) if value.casefold() == "tool results"), len(section))
+    return any(re.sub(r"\s+", "", value) == "结果：600" for value in section[:end])
+
+
 def wait_for(predicate, label: str, path: Path, seconds: int = 60) -> ET.Element:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -306,6 +332,11 @@ def exercise(origin: str, token: str, output: Path) -> dict:
                     "the actual new-conversation dialog", output / "auth-07-session.xml")
     tap(find(tree, "Create conversation"))
     tree = wait_for(lambda t: task_composer(t) is not None, "the task composer", output / "auth-08-composer.xml")
+    session_ids = {item.get("text") for item in nodes(tree)
+                   if re.fullmatch(r"session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", item.get("text", ""))}
+    if len(session_ids) != 1:
+        raise RuntimeError("The native UI did not identify exactly one selected conversation")
+    session_id = session_ids.pop()
     tap(task_composer(tree))
     wait_for(lambda t: (item := task_composer(t)) is not None and item.get("focused") == "true",
              "focus in the actual task composer", output / "auth-08-composer-focus.xml")
@@ -314,18 +345,22 @@ def exercise(origin: str, token: str, output: Path) -> dict:
              "the exact task in the actual composer", output / "auth-08-task-entered.xml")
     adb("shell", "input", "keyevent", "4")
     tree = wait_for(lambda t: find(t, "Send task") is not None
+                             and not keyboard_visible(t)
                              and (item := task_composer(t)) is not None and item.get("text") == "/chain",
                     "the task submit control", output / "auth-09-send.xml")
     tap(find(tree, "Send task"))
-
-    def completed(t: ET.Element) -> bool:
-        texts = [n.get("text", "") + " " + n.get("content-desc", "") for n in nodes(t)]
-        return any("Completed" in value for value in texts) and any("600" in value for value in texts) and any("/chain" in value for value in texts)
-
-    wait_for(completed, "the visible completed task and result 600", output / "android-task.xml", seconds=90)
+    tree = wait_for(lambda t: completed_task_context(t) and find(t, "Results") is not None,
+                    "the completed /chain conversation before opening its results",
+                    output / "android-conversation.xml", seconds=90)
+    conversation_image = screenshot(output / "android-conversation.png")
+    tap(find(tree, "Results"))
+    wait_for(visible_final_answer, "the actual Results page Final answer and result 600",
+             output / "android-task.xml", seconds=60)
     if not adb("shell", "pidof", APP).strip():
         raise RuntimeError("The application did not remain running after its native task")
-    return screenshot(output / "android-task.png")
+    return {"session_id": session_id, "taskScreenshot": screenshot(output / "android-task.png"),
+            "conversationScreenshot": conversation_image,
+            "verificationPath": "native conversation context -> Results navigation -> Final answer 600"}
 
 
 def main() -> None:
@@ -343,6 +378,8 @@ def main() -> None:
     result = json.loads(result_path.read_text(encoding="utf-8"))
     if result.get("sourceRevision") != args.revision or result.get("installed") is not True:
         raise RuntimeError("The installed Android evidence does not match this source")
+    webview = adb_result("shell", "dumpsys", "webviewupdate")
+    (args.output / "android-webview.txt").write_text(clean(webview.stdout + webview.stderr), encoding="utf-8")
     failure_captured = False
     diagnostic_errors = []
     try:
@@ -352,8 +389,11 @@ def main() -> None:
                 with EmulatorTrust(fixture.ca_certificate) as trust:
                     adb("reverse", "tcp:" + str(fixture.port), "tcp:" + str(fixture.port))
                     try:
-                        task_image = exercise(fixture.origin, fixture.token, args.output)
+                        native_ui = exercise(fixture.origin, fixture.token, args.output)
+                        task_image = native_ui["taskScreenshot"]
                         native_task = fixture.verify_native_chain(ROOT, args.revision)
+                        if native_task.get("session_id") != native_ui["session_id"]:
+                            raise RuntimeError("The service receipt belongs to a different conversation than the native UI")
                         fixture_metadata = fixture.public_metadata()
                         trust_metadata = trust.metadata()
                     except Exception:
@@ -365,8 +405,10 @@ def main() -> None:
                         adb("shell", "am", "force-stop", APP)
                         adb("reverse", "--remove", "tcp:" + str(fixture.port))
         result.update({"remoteAuthenticatedTask": "passed", "taskScreenshot": task_image,
+                       "conversationScreenshot": native_ui["conversationScreenshot"],
                        "nativeTask": native_task,
                        "authenticatedTask": {"prompt": "/chain", "visibleResult": "600",
+                         "uiSessionId": native_ui["session_id"], "verificationPath": native_ui["verificationPath"],
                          "actualWebViewControls": "passed", "fixture": fixture_metadata, "trust": trust_metadata}})
         result_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"platform": "android", "authenticated_native_task": "passed",
