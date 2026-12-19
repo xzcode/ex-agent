@@ -158,11 +158,11 @@ fn main() {
                     }
                 })
                 .on_document_title_changed(move |window,title| {
-                    if ui_smoke && (title=="EX_AGENT_NATIVE_SMOKE_PASS" || title=="EX_AGENT_NATIVE_SMOKE_FAIL") {
+                    if ui_smoke && (title=="EX_AGENT_NATIVE_SMOKE_PASS" || title=="EX_AGENT_NATIVE_SMOKE_FAIL" || title.starts_with("EX_AGENT_NATIVE_SMOKE_FAIL:")) {
                         let passed=title=="EX_AGENT_NATIVE_SMOKE_PASS" && title_state.exports.evidence().is_some();
                         title_state.exit_code.store(if passed{0}else{1},Ordering::Release);
                         title_state.smoke_finished.store(true,Ordering::Release);
-                        println!("{}",serde_json::json!({"nativeWebview":if passed{"passed"}else{"failed"},"checks":["cookie-session","csrf-origin","native-controls","selected-conversation","visible-result","session-create","task-run","submission-receipt","event-cursor","rendered-transcript","conversation-export","confirmed-cleanup"],"conversationExport":title_state.exports.evidence()}));
+                        println!("{}",serde_json::json!({"nativeWebview":if passed{"passed"}else{"failed"},"failedStage":title.strip_prefix("EX_AGENT_NATIVE_SMOKE_FAIL:"),"checks":["cookie-session","csrf-origin","native-controls","selected-conversation","visible-result","session-create","task-run","submission-receipt","event-cursor","rendered-transcript","conversation-export","confirmed-cleanup"],"conversationExport":title_state.exports.evidence()}));
                         let handle=window.app_handle().clone();let finish=title_state.clone();
                         // Keep the actual successful window visible for the CI capture.
                         thread::spawn(move || { thread::sleep(Duration::from_secs(8));stop_for_exit(&handle,&finish); });
@@ -263,6 +263,7 @@ fn bundle_smoke(resources: &std::path::Path) -> Result<(), String> {
 }
 fn native_smoke_script() -> &'static str {
     r#"(() => {
+      let stage='bootstrap';
       const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       const visible = element => {
         if (!element || element.hidden || getComputedStyle(element).visibility === 'hidden') return false;
@@ -295,6 +296,7 @@ fn native_smoke_script() -> &'static str {
         const refused = await fetch('/api/v1/sessions', {method:'POST', credentials:'same-origin',
           headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:'missing-csrf',workspace:null,profile:'basic',connection:'mock',worker:null})});
         if (refused.status !== 403) throw new Error('Missing CSRF was not refused');
+        stage='session-controls';
         // Exercise the workbench's real controls. Only read-only API calls below
         // supplement visible UI acceptance with durable identity/cursor evidence.
         (await control('[data-testid="new-session"]')).click();
@@ -308,6 +310,7 @@ fn native_smoke_script() -> &'static str {
         const id=selected.dataset.session;
         if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid selected conversation');
         const prompt=await control('[data-testid="prompt"]');
+        stage='task-controls';
         prompt.focus();prompt.value='/chain';prompt.dispatchEvent(new Event('input',{bubbles:true}));
         (await control('[data-testid="send-task"]')).click();
         await waitFor(() => {
@@ -319,11 +322,14 @@ fn native_smoke_script() -> &'static str {
           const current=document.querySelector('[data-testid="session-item"][aria-current="page"]');
           return visible(status) && visible(result) && original && current?.dataset.session === id;
         }, 'Actual native task/result did not become visible', 60000);
+        stage='durable-task';
         const session=await request('/api/v1/sessions/' + id);
         if (session.id !== id || session.state !== 'completed' || !session.cleanup_confirmed
             || typeof session.request_id !== 'string' || !session.report?.final_answer?.includes('600')) throw new Error('Native durable task outcome mismatch');
+        stage='submission-receipt';
         const receipt=await request('/api/v1/sessions/' + id + '/requests/' + session.request_id);
         if (!receipt.admitted || receipt.session_id!==id || receipt.request_id!==session.request_id || receipt.prompt!=='/chain') throw new Error('Native submission receipt mismatch');
+        stage='event-cursor';
         let cursor=0,count=0,prompts=0,page;
 
         do {
@@ -336,6 +342,7 @@ fn native_smoke_script() -> &'static str {
           if (page.next_cursor !== cursor || (page.has_more && !page.events.length)) throw new Error('Event response cursor mismatch');
         } while (page.has_more);
         if (!count || prompts!==1) throw new Error('Missing native task events');
+        stage='transcript-order';
         await waitFor(() => {
           const transcript=document.querySelector('[data-testid="transcript"]');
           if (!transcript) return false;
@@ -344,7 +351,9 @@ fn native_smoke_script() -> &'static str {
           return order.join(',')==='tool,tool,assistant';
         }, 'Native tool and assistant transcript order is incorrect');
 
+        stage='export-capability';
         if (window.__EX_AGENT_NATIVE_CAPABILITIES__?.conversationExport !== 'downloads') throw new Error('Native export capability is missing');
+        stage='export-options';
         (await control('[data-testid="session-options"]')).click();
         const exported=new Promise((resolve,reject) => {
           const timer=setTimeout(() => reject(new Error('Native export did not finish')),30000);
@@ -354,8 +363,10 @@ fn native_smoke_script() -> &'static str {
             else reject(new Error('Native export failed'));
           }, {once:true});
         });
+        stage='export-download';
         (await control('[data-testid="export-conversation"]')).click();
         const saved=await exported;
+        stage='export-result-ui';
         await waitFor(() => document.querySelector('#toast')?.dataset.exportState==='saved'
           && document.querySelector('#toast').textContent.includes(saved.path), 'Native export result did not reach the UI');
         (await control('#modal .modal-header [data-action="close-modal"]')).click();
@@ -363,7 +374,7 @@ fn native_smoke_script() -> &'static str {
         prompt.blur();
         await pause(1800);
         document.title='EX_AGENT_NATIVE_SMOKE_PASS';
-      })().catch(() => { document.title='EX_AGENT_NATIVE_SMOKE_FAIL'; });
+      })().catch(() => { document.title='EX_AGENT_NATIVE_SMOKE_FAIL:'+stage; });
     })();"#
 }
 #[cfg(test)]
