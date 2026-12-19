@@ -1,3 +1,4 @@
+# Temporary Android input-focus diagnostic. No release is published from this branch.
 name: EX Agent engine and independent clients
 on:
   push:
@@ -76,6 +77,7 @@ env:
   CARGO_INCREMENTAL: 0
 jobs:
   verify:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

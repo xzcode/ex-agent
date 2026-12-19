@@ -69,9 +69,30 @@ def node(tree: ET.Element, key: str, value: str) -> ET.Element:
     return next(item for item in app_nodes(tree) if item.get(key) == value)
 
 
+def editable_field(tree: ET.Element, description: str) -> ET.Element | None:
+    matches = [item for item in app_nodes(tree)
+               if item.get("class") == "android.widget.EditText"
+               and item.get("content-desc") == description
+               and item.get("enabled") == "true" and item.get("focusable") == "true"]
+    return matches[0] if len(matches) == 1 else None
+
+
 def field_value(tree: ET.Element, description: str, value: str) -> bool:
-    return any(item.get("content-desc") == description and item.get("text") == value
-               for item in app_nodes(tree))
+    item = editable_field(tree, description)
+    return item is not None and item.get("text") == value
+
+
+def focus_field(tree: ET.Element, description: str, evidence: Path) -> ET.Element:
+    item = editable_field(tree, description)
+    if item is None:
+        raise RuntimeError("Expected one enabled native input: " + description)
+    tap(item)
+    # Observe the exact native editor after the focus/keyboard transition before typing.
+    # Input is sent once; an incomplete value still fails the exact readback gate.
+    return wait_for(
+        lambda view: (candidate := editable_field(view, description)) is not None
+        and candidate.get("focused") == "true",
+        "the focused " + description + " input", evidence)
 
 
 def tap(item: ET.Element) -> None:
@@ -103,12 +124,12 @@ def main() -> None:
                         "the connection page", args.output / "01-connections.xml", allow_launcher_anr=True)
         assert any(item.get("text") == "EX Agent" for item in app_nodes(tree))
         screenshot(args.output / "android-connections.png")
-        tap(node(tree, "content-desc", "Connection name"))
+        tree = focus_field(tree, "Connection name", args.output / "01-name-focused.xml")
         adb("shell", "input", "text", "Preview")
         tree = wait_for(lambda view: field_value(view, "Connection name", "Preview"),
                         "the actual name input", args.output / "02-name-entered.xml")
         screenshot(args.output / "02-name-entered.png")
-        tap(node(tree, "content-desc", "HTTPS address"))
+        tree = focus_field(tree, "HTTPS address", args.output / "02-address-focused.xml")
         adb("shell", "input", "text", "http://example.invalid")
         tree = wait_for(lambda view: field_value(view, "Connection name", "Preview")
                         and field_value(view, "HTTPS address", "http://example.invalid"),
@@ -126,10 +147,7 @@ def main() -> None:
         assert not any(item.get("class") == "android.webkit.WebView" for item in tree.iter("node"))
         assert adb("shell", "pidof", APP).strip()
         screenshot(args.output / "android-invalid-address.png")
-        tap(node(tree, "content-desc", "Connection name"))
-        tree = wait_for(lambda view: any(item.get("content-desc") == "Connection name" and item.get("focused") == "true"
-                                        for item in app_nodes(view)),
-                        "the name focus after address rejection", args.output / "06-error-blur-focus.xml")
+        tree = focus_field(tree, "Connection name", args.output / "06-error-blur-focus.xml")
         adb("shell", "input", "keyevent", "4")
         tree = wait_for(lambda view: field_value(view, "Connection name", "Preview")
                         and field_value(view, "HTTPS address", "http://example.invalid")

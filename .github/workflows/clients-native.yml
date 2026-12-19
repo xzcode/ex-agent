@@ -16,6 +16,7 @@ env:
 
 jobs:
   desktop:
+    if: ${{ false }}
     name: Desktop / ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -174,6 +175,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: ${{ false }}
     name: iOS simulator and device archive
     runs-on: macos-latest
     timeout-minutes: 65
