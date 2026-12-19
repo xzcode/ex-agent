@@ -1,26 +1,17 @@
 #!/usr/bin/env python3
-"""Install this build and exercise native inputs plus an authenticated real service task."""
+"""Install this build in the CI emulator and exercise the native connection form."""
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from android_fixture_trust import trusted_emulator_ca
-from native_service_fixture import NativeServiceFixture
 
 APP = "com.exzone.agent.mobile"
-REDACTIONS = []
-
-
-def redact(value) -> str:
-    result = str(value)
-    for secret in REDACTIONS:
-        result = result.replace(secret, "[test credential]")
-    return result
 
 
 def adb(*arguments: str, timeout: int = 45) -> str:
@@ -32,14 +23,37 @@ def hierarchy(evidence: Path) -> ET.Element:
     # Android's default dump only includes the active window, excluding error popups.
     adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ex-agent-mobile-smoke.xml")
     source = adb("shell", "cat", "/sdcard/ex-agent-mobile-smoke.xml")
-    evidence.write_text(redact(source))
+    evidence.write_text(source)
     return ET.fromstring(source)
 
 
-def wait_for(predicate, label: str, evidence: Path, timeout: int = 35) -> ET.Element:
-    deadline = time.monotonic() + timeout
+def wait_for(predicate, label: str, evidence: Path, *, allow_launcher_anr: bool = False) -> ET.Element:
+    deadline = time.monotonic() + 25
+    launcher_dismissed = False
     while time.monotonic() < deadline:
         tree = hierarchy(evidence)
+        if allow_launcher_anr:
+            alerts = [item for item in tree.iter("node") if item.get("package") == "android"
+                      and item.get("resource-id") == "android:id/alertTitle"]
+            launcher = next((item for item in alerts if item.get("text") == "Pixel Launcher isn't responding"), None)
+            if launcher is not None:
+                if launcher_dismissed:
+                    raise RuntimeError("The owned emulator Pixel Launcher ANR recurred")
+                window = next((item for item in tree.iter("window")
+                               if item.get("title") == "Pixel Launcher isn't responding"), None)
+                close = next((item for item in tree.iter("node") if item.get("package") == "android"
+                              and item.get("resource-id") == "android:id/aerr_close"
+                              and item.get("enabled") == "true" and item.get("clickable") == "true"), None)
+                if window is None or close is None:
+                    raise RuntimeError("The launcher dialog did not match the exact CI recovery policy")
+                shutil.copyfile(evidence, evidence.parent / "emulator-launcher-anr.xml")
+                screenshot(evidence.parent / "emulator-launcher-anr.png")
+                tap(close)
+                launcher_dismissed = True
+                adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+                continue
+            if any("isn't responding" in item.get("text", "") for item in alerts):
+                raise RuntimeError("An application ANR blocked native acceptance")
         if predicate(tree):
             print("Reached " + label, flush=True)
             return tree
@@ -74,77 +88,11 @@ def screenshot(path: Path) -> None:
         raise RuntimeError("Android screenshot is not a PNG")
 
 
-def labelled(tree: ET.Element, label: str) -> ET.Element | None:
-    return next((item for item in app_nodes(tree)
-                 if item.get("text") == label or item.get("content-desc") == label), None)
-
-
-def authenticated_task(args) -> dict:
-    root = Path(__file__).resolve().parents[2]
-    with NativeServiceFixture(root, args.service_binary, args.revision) as fixture:
-        REDACTIONS.append(fixture.token)
-        adb("shell", "am", "force-stop", APP)
-        with trusted_emulator_ca(fixture.ca, adb) as trust:
-            adb("reverse", "tcp:" + str(fixture.port), "tcp:" + str(fixture.port))
-            try:
-                adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
-                tree = wait_for(lambda view: any(item.get("content-desc") == "HTTPS address" for item in app_nodes(view)),
-                                "native HTTPS connection", args.output / "08-https-connection.xml")
-                tap(node(tree, "content-desc", "Connection name"))
-                adb("shell", "input", "text", "NativeAndroid")
-                tree = hierarchy(args.output / "09-native-name.xml")
-                tap(node(tree, "content-desc", "HTTPS address"))
-                adb("shell", "input", "text", fixture.origin)
-                adb("shell", "input", "keyevent", "4")
-                tree = wait_for(lambda view: field_value(view, "HTTPS address", fixture.origin),
-                                "the exact HTTPS origin", args.output / "10-https-origin.xml")
-                tap(node(tree, "text", "Save and connect"))
-                tree = wait_for(lambda view: any(item.get("password") == "true" for item in app_nodes(view)),
-                                "real service authentication", args.output / "11-authentication.xml", timeout=70)
-                password = next(item for item in app_nodes(tree) if item.get("password") == "true")
-                tap(password)
-                adb("shell", "input", "text", fixture.token)
-                adb("shell", "input", "keyevent", "4")
-                tree = hierarchy(args.output / "12-ready-to-authenticate.xml")
-                connect = labelled(tree, "Connect workspace")
-                if connect is None:
-                    raise RuntimeError("The actual service connect action is missing")
-                tap(connect)
-                tree = wait_for(lambda view: labelled(view, "New conversation") is not None,
-                                "authenticated workbench", args.output / "13-authenticated.xml", timeout=60)
-                tap(labelled(tree, "New conversation"))
-                tree = wait_for(lambda view: labelled(view, "Create conversation") is not None,
-                                "new conversation options", args.output / "14-new-conversation.xml")
-                tap(labelled(tree, "Create conversation"))
-                prompt_label = "Describe the task you want to complete…"
-                tree = wait_for(lambda view: labelled(view, prompt_label) is not None,
-                                "actual task composer", args.output / "15-composer.xml")
-                tap(labelled(tree, prompt_label))
-                adb("shell", "input", "text", "/chain")
-                adb("shell", "input", "keyevent", "4")
-                tree = wait_for(lambda view: labelled(view, "Send task") is not None,
-                                "task submission", args.output / "16-before-submit.xml")
-                tap(labelled(tree, "Send task"))
-                tree = wait_for(lambda view: any("600" in item.get("text", "") for item in app_nodes(view))
-                                and any("/chain" in item.get("text", "") for item in app_nodes(view)),
-                                "the native task result and original input", args.output / "17-task-completed.xml", timeout=75)
-                screenshot(args.output / "android-task.png")
-                result = {**fixture.verify_chain(), **trust, "screenshot": "android-task.png"}
-                # verify_chain's evidence gains the real exit code only after the context exits.
-                task = fixture.task
-            finally:
-                adb("shell", "am", "force-stop", APP)
-                adb("reverse", "--remove", "tcp:" + str(fixture.port))
-    result.update(task)
-    return result
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--service-binary", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     adb("wait-for-device")
@@ -152,7 +100,7 @@ def main() -> None:
     try:
         adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
         tree = wait_for(lambda view: any(item.get("content-desc") == "HTTPS address" for item in app_nodes(view)),
-                        "the connection page", args.output / "01-connections.xml")
+                        "the connection page", args.output / "01-connections.xml", allow_launcher_anr=True)
         assert any(item.get("text") == "EX Agent" for item in app_nodes(tree))
         screenshot(args.output / "android-connections.png")
         tap(node(tree, "content-desc", "Connection name"))
@@ -194,12 +142,11 @@ def main() -> None:
         assert not any(item.get("class") == "android.webkit.WebView" for item in tree.iter("node"))
         assert adb("shell", "pidof", APP).strip()
         screenshot(args.output / "android-inline-after-blur.png")
-        native_task = authenticated_task(args)
         result = {"sourceRevision": args.revision, "platform": "android-emulator", "installed": True,
+                  "emulatorLauncherRecovery": "dismissed_once" if (args.output / "emulator-launcher-anr.png").exists() else "not_observed",
                   "nativeConnectionPage": "passed", "httpAddressRejectedBeforeWebView": "passed",
                   "inlineErrorPersistsAfterBlur": "passed",
-                  "liveProvider": "NOT_RUN", "physicalDevice": "NOT_RUN", "remoteAuthenticatedTask": "passed",
-                  "nativeTask": native_task}
+                  "liveProvider": "NOT_RUN", "physicalDevice": "NOT_RUN", "remoteAuthenticatedTask": "NOT_RUN"}
         (args.output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result))
     except Exception as error:
@@ -208,10 +155,10 @@ def main() -> None:
             try:
                 capture()
             except Exception as capture_error:
-                diagnostics.append(redact(capture_error))
+                diagnostics.append(str(capture_error))
         (args.output / "failure.json").write_text(json.dumps({"sourceRevision": args.revision,
-            "status": "failed", "error": redact(error), "diagnosticErrors": diagnostics}, indent=2) + "\n")
-        raise RuntimeError(redact(error)) from None
+            "status": "failed", "error": str(error), "diagnosticErrors": diagnostics}, indent=2) + "\n")
+        raise
     finally:
         adb("shell", "am", "force-stop", APP)
 

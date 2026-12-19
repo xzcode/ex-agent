@@ -33,3 +33,11 @@ npm test
 ```
 
 纯状态检查覆盖事件身份/游标、原请求回执、工具结果、模型文本归并、不可执行的 Markdown、会话归档及双语键一致性。真实浏览器检查由仓库的客户端验收脚本执行，必须针对实际 Rust 服务；单元检查不能代替页面操作、模拟器或真实模型验收。
+
+### 实际浏览器验收
+
+仓库根目录中的 `node tests/web/acceptance.mjs` 使用固定版本 Playwright 启动实际 Rust 服务与 SQLite 状态，覆盖登录边界、任务/工具记录、两个浏览器上下文同步、重命名和归档、精确文件操作批准/拒绝、丢失响应及无效响应回执、手机短视口、键盘导航、分页与过期弹窗回调。先构建 `ex-agent-service` 并安装 `tests/web` 的锁定依赖与 Chromium；也可用 `EX_AGENT_SERVICE_BINARY` 指向已经构建的服务。
+
+Chromium 必须以普通用户运行并启用沙箱。Linux 截图环境需安装中文系统字体（例如 Noto Sans CJK SC）；Web 运行时仍无需下载字体。
+
+验收报告保存在 `target/web-acceptance/report.json`，原始 PNG 保存在同目录的 `screenshots/`。报告包含实际版本、Git commit、工作树是否存在未提交改动，以及原始图片的哈希、尺寸与语言/主题。测试配置、服务状态和临时工作区放在独立私有临时目录，清理后不进入图片产物。验收使用内置 mock 与本地协议 fixture，`live_provider` 明确为 `not_run`；实际文件写入仍经过真实 Engine 和逐操作授权。未提交源码的本地通过结果仅用于开发验证，发布需使用最终提交对应的干净 CI 证据。

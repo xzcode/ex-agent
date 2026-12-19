@@ -6,18 +6,40 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Default)]
 struct State {
     backend: Mutex<Option<Backend>>,
+    spawn_complete: AtomicBool,
     origin: Mutex<Option<String>>,
     stopping: AtomicBool,
     allow_exit: AtomicBool,
     smoke_started: AtomicBool,
     smoke_finished: AtomicBool,
     exit_code: AtomicI32,
+}
+impl State {
+    fn shutdown_owned(
+        &self,
+        startup_timeout: Duration,
+        shutdown_timeout: Duration,
+    ) -> Result<(), String> {
+        let deadline = Instant::now() + startup_timeout;
+        while !self.spawn_complete.load(Ordering::Acquire) {
+            if Instant::now() >= deadline {
+                return Err("Local service startup is still resolving ownership. Wait and close again; cleanup has not been confirmed.".into());
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        self.backend
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(|backend| backend.shutdown(shutdown_timeout))
+            .unwrap_or(Ok(()))
+    }
 }
 fn local_navigation(url: &tauri::Url, origin: &Option<String>) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
@@ -45,13 +67,7 @@ fn stop_for_exit(handle: &tauri::AppHandle, state: &Arc<State>) {
     let state = state.clone();
     let handle = handle.clone();
     thread::spawn(move || {
-        let outcome = state
-            .backend
-            .lock()
-            .unwrap()
-            .as_mut()
-            .map(|b| b.shutdown(Duration::from_secs(35)))
-            .unwrap_or(Ok(()));
+        let outcome = state.shutdown_owned(Duration::from_secs(60), Duration::from_secs(35));
         match outcome {
             Ok(()) => {
                 state.backend.lock().unwrap().take();
@@ -139,7 +155,7 @@ fn main() {
                         let passed=title=="EX_AGENT_NATIVE_SMOKE_PASS";
                         title_state.exit_code.store(if passed{0}else{1},Ordering::Release);
                         title_state.smoke_finished.store(true,Ordering::Release);
-                        println!("{{\"nativeWebview\":\"{}\",\"checks\":[\"cookie-session\",\"csrf-origin\",\"session-create\",\"task-run\",\"submission-receipt\",\"event-cursor\",\"rendered-transcript\",\"confirmed-cleanup\"]}}",if passed{"passed"}else{"failed"});
+                        println!("{{\"nativeWebview\":\"{}\",\"checks\":[\"cookie-session\",\"csrf-origin\",\"native-controls\",\"selected-conversation\",\"visible-result\",\"session-create\",\"task-run\",\"submission-receipt\",\"event-cursor\",\"rendered-transcript\",\"confirmed-cleanup\"]}}",if passed{"passed"}else{"failed"});
                         let handle=window.app_handle().clone();let finish=title_state.clone();
                         // Keep the actual successful window visible for the CI capture.
                         thread::spawn(move || { thread::sleep(Duration::from_secs(8));stop_for_exit(&handle,&finish); });
@@ -157,30 +173,49 @@ fn main() {
             }
             let handle=app.handle().clone();let state=setup_state.clone();
             thread::spawn(move || {
-                match Backend::start(&resources,&data) {
-                    Ok(mut service) => {
-                        let origin=service.origin();
-                        if state.stopping.load(Ordering::Acquire) {
-                            let _=service.shutdown(Duration::from_secs(35));return;
-                        }
-                        let parsed=tauri::webview::Cookie::parse(service.session_cookie().to_owned());
-                        let mut cookie=match parsed {
-                            Ok(cookie)=>cookie,
-                            Err(_)=>{let _=service.shutdown(Duration::from_secs(35));show_error(&handle,"Cannot establish the local browser session");return;}
-                        };
-                        // Cookie input is validated as host-only. Native WebView APIs require the
-                        // numeric host to identify the cookie store before first navigation.
-                        cookie.set_domain("127.0.0.1");
-                        *state.origin.lock().unwrap()=Some(origin.clone());
-                        *state.backend.lock().unwrap()=Some(service);
-                        let result=handle.get_webview_window("main").ok_or("The application window is unavailable".to_string())
-                            .and_then(|window| {
-                                window.set_cookie(cookie).map_err(|_|"Cannot establish the local browser session".to_string())?;
-                                window.navigate(origin.parse().map_err(|_|"Invalid owned local origin".to_string())?).map_err(|e|e.to_string())
+                match Backend::spawn(&resources,&data) {
+                    Ok(service) => {
+                        // Register ownership before readiness/bootstrap can fail or a close
+                        // request can finish. Failed startup keeps the child in State.
+                        let mut owned=state.backend.lock().unwrap();
+                        *owned=Some(service);
+                        state.spawn_complete.store(true,Ordering::Release);
+                        let service=owned.as_mut().unwrap();
+                        let ready=service.initialize(||state.stopping.load(Ordering::Acquire))
+                            .and_then(|()| {
+                                tauri::webview::Cookie::parse(service.session_cookie().to_owned())
+                                    .map(|mut cookie| {
+                                        // Input is validated host-only. Native stores require the
+                                        // numeric host before their first real navigation.
+                                        cookie.set_domain("127.0.0.1");
+                                        (service.origin(),cookie)
+                                    }).map_err(|_|"Cannot establish the local browser session".to_string())
                             });
-                        if let Err(error)=result { show_error(&handle,&error);stop_for_exit(&handle,&state); }
+                        drop(owned);
+                        match ready {
+                            Ok((origin,cookie)) => {
+                                if state.stopping.load(Ordering::Acquire) { return; }
+                                *state.origin.lock().unwrap()=Some(origin.clone());
+                                let result=handle.get_webview_window("main").ok_or("The application window is unavailable".to_string())
+                                    .and_then(|window| {
+                                        window.set_cookie(cookie).map_err(|_|"Cannot establish the local browser session".to_string())?;
+                                        window.navigate(origin.parse().map_err(|_|"Invalid owned local origin".to_string())?).map_err(|e|e.to_string())
+                                    });
+                                if let Err(error)=result { show_error(&handle,&error);stop_for_exit(&handle,&state); }
+                            }
+                            Err(error) => {
+                                show_error(&handle,&error);
+                                if ui_smoke {
+                                    state.exit_code.store(1,Ordering::Release);
+                                    state.smoke_finished.store(true,Ordering::Release);
+                                    stop_for_exit(&handle,&state);
+                                }
+                            }
+                        }
                     }
                     Err(error)=>{
+                        // No process was spawned; publish that result before permitting exit.
+                        state.spawn_complete.store(true,Ordering::Release);
                         show_error(&handle,&error);
                         if ui_smoke { state.exit_code.store(1,Ordering::Release);state.smoke_finished.store(true,Ordering::Release);stop_for_exit(&handle,&state); }
                     }
@@ -208,8 +243,10 @@ fn main() {
 fn bundle_smoke(resources: &std::path::Path) -> Result<(), String> {
     let data =
         std::env::temp_dir().join(format!("ex-agent-native-package-{}", uuid::Uuid::new_v4()));
-    let mut backend = Backend::start(resources, &data)?;
-    let checked = backend.smoke_check();
+    let mut backend = Backend::spawn(resources, &data)?;
+    let checked = backend
+        .initialize(|| false)
+        .and_then(|()| backend.smoke_check());
     let stopped = backend.shutdown(Duration::from_secs(35));
     checked?;
     stopped?;
@@ -220,52 +257,70 @@ fn bundle_smoke(resources: &std::path::Path) -> Result<(), String> {
 fn native_smoke_script() -> &'static str {
     r#"(() => {
       const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-      const request = async (path, options = {}) => {
-        const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options });
-        if (!response.ok) throw new Error('Native API verification failed: ' + response.status);
+      const visible = element => {
+        if (!element || element.hidden || getComputedStyle(element).visibility === 'hidden') return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0
+          && rect.top < innerHeight && rect.left < innerWidth;
+      };
+      const waitFor = async (predicate, description, budget = 30000) => {
+        const deadline = Date.now() + budget;
+        do {
+          const value = predicate();
+          if (value) return value;
+          if (Date.now() > deadline) throw new Error(description);
+          await pause(100);
+        } while (true);
+      };
+      const control = async selector => waitFor(() => {
+        const element = document.querySelector(selector);
+        return visible(element) && !element.disabled ? element : null;
+      }, 'Native control unavailable: ' + selector);
+      const request = async path => {
+        const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new Error('Native read verification failed: ' + response.status);
         return response.json();
       };
-      const waitFor = async (read, message) => {
-        const end = Date.now() + 30000;
-        do { const value = read(); if (value) return value; await pause(50); } while (Date.now() < end);
-        throw new Error(message);
-      };
-      const control = name => document.querySelector('[data-testid="' + name + '"]');
       (async () => {
         const boot = await request('/api/bootstrap');
         if (boot.product !== 'EX Agent' || !boot.authenticated || typeof boot.csrf_token !== 'string') throw new Error('Missing native session');
         if (document.cookie.includes('ex_agent_session=')) throw new Error('Native session is not HttpOnly');
-        const refused = await fetch('/api/v1/sessions', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:'missing-csrf',workspace:null,profile:'basic',connection:'mock',worker:null})});
+        const refused = await fetch('/api/v1/sessions', {method:'POST', credentials:'same-origin',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:'missing-csrf',workspace:null,profile:'basic',connection:'mock',worker:null})});
         if (refused.status !== 403) throw new Error('Missing CSRF was not refused');
-        // Exercise the shipped application controls, not a second API-only client.
-        const create = await waitFor(() => { const node=control('new-session'); return node && !node.disabled && node; }, 'Native workspace did not become ready');
-        create.click();
-        await waitFor(() => control('session-model'), 'Native session dialog did not open');
-        control('session-model').value='mock';
-        control('session-profile').value='basic';
-        control('session-profile').dispatchEvent(new Event('change',{bubbles:true}));
-        control('session-environment').value='none';
-        control('create-session').click();
-        const id = await waitFor(() => {
-          const value=new URLSearchParams(location.hash.slice(1)).get('session');
-          return value && !document.querySelector('#modal').open && control('prompt') && !control('prompt').disabled && value;
-        }, 'Native session was not selected');
-        const prompt=control('prompt');prompt.value='/chain';prompt.dispatchEvent(new Event('input',{bubbles:true}));
-        const send=await waitFor(() => { const node=control('send-task'); return node && !node.disabled && node; }, 'Native send control is unavailable');
-        send.click();
-        const end = Date.now() + 60000;
-        let session;
-        do {
-          session = await request('/api/v1/sessions/' + id);
-          if (session.request_id && session.state === 'completed' && session.cleanup_confirmed) break;
-          if (['failed','cancelled','unknown'].includes(session.state) || Date.now() > end) throw new Error('Native task did not complete');
-          await pause(100);
-        } while (true);
+        // Exercise the workbench's real controls. Only read-only API calls below
+        // supplement visible UI acceptance with durable identity/cursor evidence.
+        (await control('[data-testid="new-session"]')).click();
+        const model = await control('[data-testid="session-model"]');
+        const profile = await control('[data-testid="session-profile"]');
+        model.value='mock';model.dispatchEvent(new Event('change',{bubbles:true}));
+        profile.value='basic';profile.dispatchEvent(new Event('change',{bubbles:true}));
+        if (model.value !== 'mock' || profile.value !== 'basic') throw new Error('Offline native profile unavailable');
+        (await control('[data-testid="create-session"]')).click();
+        const selected = await waitFor(() => document.querySelector('[data-testid="session-item"][aria-current="page"]'), 'Created conversation was not selected');
+        const id=selected.dataset.session;
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid selected conversation');
+        const prompt=await control('[data-testid="prompt"]');
+        prompt.focus();prompt.value='/chain';prompt.dispatchEvent(new Event('input',{bubbles:true}));
+        (await control('[data-testid="send-task"]')).click();
+        await waitFor(() => {
+          const status=document.querySelector('#task-pill .state-completed');
+          const result=[...document.querySelectorAll('#transcript .message.assistant .message-body')]
+            .find(item => item.textContent.includes('600'));
+          const original=[...document.querySelectorAll('#transcript .message.user .message-body')]
+            .some(item => item.textContent === '/chain');
+          const current=document.querySelector('[data-testid="session-item"][aria-current="page"]');
+          return visible(status) && visible(result) && original && current?.dataset.session === id;
+        }, 'Actual native task/result did not become visible', 60000);
+        const session=await request('/api/v1/sessions/' + id);
+        if (session.id !== id || session.state !== 'completed' || !session.cleanup_confirmed
+            || typeof session.request_id !== 'string' || !session.report?.final_answer?.includes('600')) throw new Error('Native durable task outcome mismatch');
         const receipt=await request('/api/v1/sessions/' + id + '/requests/' + session.request_id);
         if (!receipt.admitted || receipt.session_id!==id || receipt.request_id!==session.request_id || receipt.prompt!=='/chain') throw new Error('Native submission receipt mismatch');
-        let cursor=0, count=0, prompts=0, page;
+        let cursor=0,count=0,prompts=0,page;
+
         do {
-          page = await request('/api/v1/sessions/' + id + '/events?after=' + cursor + '&limit=100');
+          page=await request('/api/v1/sessions/' + id + '/events?after=' + cursor + '&limit=100');
           for (const event of page.events) {
             if (event.version !== 2 || event.session_id !== id || event.sequence !== cursor + 1) throw new Error('Event cursor mismatch');
             if (event.event.kind==='user_message') { if (event.event.text!=='/chain') throw new Error('Unexpected native task input'); prompts++; }
@@ -273,15 +328,17 @@ fn native_smoke_script() -> &'static str {
           }
           if (page.next_cursor !== cursor || (page.has_more && !page.events.length)) throw new Error('Event response cursor mismatch');
         } while (page.has_more);
-        if (!count || prompts!==1 || !session.report?.final_answer?.includes('600')) throw new Error('Missing native task result');
+        if (!count || prompts!==1) throw new Error('Missing native task events');
         await waitFor(() => {
-          const transcript=control('transcript');if (!transcript) return false;
-          const messages=[...transcript.querySelectorAll('.message.assistant')];
-          const order=[...transcript.children].filter(node=>node.matches('.tool-card,.message.assistant')).map(node=>node.matches('.tool-card')?'tool':'assistant');
-          return transcript.textContent.includes('/chain') && messages.some(node=>node.textContent.includes('600')) && order.join(',')==='tool,tool,assistant';
-        }, 'Native conversation did not render the authenticated task in order');
-        const conversation=document.querySelector('#conversation');conversation.scrollTop=conversation.scrollHeight;
-        await pause(200);
+          const transcript=document.querySelector('[data-testid="transcript"]');
+          if (!transcript) return false;
+          const order=[...transcript.children].filter(node=>node.matches('.tool-card,.message.assistant'))
+            .map(node=>node.matches('.tool-card')?'tool':'assistant');
+          return order.join(',')==='tool,tool,assistant';
+        }, 'Native tool and assistant transcript order is incorrect');
+
+        prompt.blur();
+        await pause(1800);
         document.title='EX_AGENT_NATIVE_SMOKE_PASS';
       })().catch(() => { document.title='EX_AGENT_NATIVE_SMOKE_FAIL'; });
     })();"#
@@ -289,6 +346,40 @@ fn native_smoke_script() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn early_close_waits_for_owned_child_registration_and_real_exit() {
+        let state = Arc::new(State::default());
+        state.stopping.store(true, Ordering::Release);
+        let closing = state.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            send.send(closing.shutdown_owned(Duration::from_secs(5), Duration::from_secs(5)))
+                .unwrap();
+        });
+        assert!(
+            receive.recv_timeout(Duration::from_millis(100)).is_err(),
+            "A close must not report cleanup before startup resolves child ownership"
+        );
+        let backend = Backend::waiting_test_child();
+        *state.backend.lock().unwrap() = Some(backend);
+        state.spawn_complete.store(true, Ordering::Release);
+        receive
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        worker.join().unwrap();
+        assert!(
+            !state
+                .backend
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .is_running()
+                .unwrap(),
+            "Shutdown success requires the actual owned child to exit after stdin EOF"
+        );
+    }
     #[test]
     fn navigation_is_bound_to_the_owned_origin() {
         let origin = Some("http://127.0.0.1:48123".to_string());

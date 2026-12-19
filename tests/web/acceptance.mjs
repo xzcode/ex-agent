@@ -28,7 +28,7 @@ async function main() {
   const approvedContent='EX Agent browser approved this exact file.\nUnicode: 中文内容。\n';
   const deniedContent='This content must never be written.\n';
   let browser,service,fixture;let serviceLog='';const pageErrors=[];
-  let desktop,other,mobile,mainSession,codingSession;
+  let desktop,other,mobile,mobileContext,mainSession,codingSession;
   async function poll(read,predicate,message,timeout=45000) {
     const deadline=Date.now()+timeout;let last;
     while(Date.now()<deadline){last=await read();if(predicate(last))return last;await new Promise(resolve=>setTimeout(resolve,100));}
@@ -93,7 +93,7 @@ async function main() {
     return id;
   }
   async function selectConversation(page,id) {
-    if((await page.viewportSize()).width<=760)await page.getByTestId('open-navigation').click();
+    if((await page.viewportSize()).width<=760&&!(await page.locator('.shell').evaluate(node=>node.classList.contains('navigation-open'))))await page.getByTestId('open-navigation').click();
     const item=page.locator('[data-testid="session-item"][data-session="'+id+'"]');
     await item.waitFor({state:'visible'});await item.click();
     await page.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,id);
@@ -108,6 +108,8 @@ async function main() {
   }
   async function screenshot(page,file,language,theme) {
     await page.evaluate(()=>document.fonts.ready);
+    await page.locator('#toast').waitFor({state:'hidden'});
+    await page.evaluate(async()=>{const finite=document.getAnimations().filter(animation=>Number.isFinite(animation.effect?.getComputedTiming().endTime));await Promise.all(finite.map(animation=>animation.finished.catch(()=>{})));});
     const filepath=path.join(screenshotsDir,file);
     await page.screenshot({path:filepath,fullPage:false});
     const bytes=await fs.readFile(filepath);
@@ -155,7 +157,7 @@ async function main() {
     service.stderr.on('data',chunk=>{serviceLog=(serviceLog+chunk.toString()).slice(-12000);});
     await poll(async()=>{
       if(service.exitCode!==null)throw new Error('Service exited during startup: '+serviceLog);
-      try{const response=await fetch(base+'/api/bootstrap');return response.status===200;}catch{return false;}
+      try{const response=await fetch(base+'/api/bootstrap');if(response.status!==200)return false;const bootstrap=await response.json();assert.equal(bootstrap.product,'EX Agent');assert.equal(bootstrap.api_version,1);assert.equal(typeof bootstrap.version,'string');report.version=bootstrap.version;return true;}catch{return false;}
     },Boolean,'Service did not start');
     browser=await chromium.launch({headless:true,chromiumSandbox:true});
     const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'en-US'});
@@ -225,6 +227,15 @@ async function main() {
       await desktop.getByTestId('review-action').click();
       assert.ok((await desktop.getByTestId('approval-arguments').innerText()).includes(approvedContent.replaceAll('\n','\\n')));
       await screenshot(desktop,'ex-agent-desktop-approval-en-light.png','en','light');
+      mobileContext=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'zh-CN'});
+      mobileContext.on('page',page=>page.on('pageerror',error=>pageErrors.push(cleanError(error))));
+      mobile=await mobileContext.newPage();await login(mobile);
+      await mobile.getByTestId('open-navigation').click();
+      await mobile.locator('[data-testid="session-item"][data-session="'+codingSession+'"]').click();
+      await mobile.getByTestId('review-action').click();
+      assert.ok((await mobile.getByTestId('approval-arguments').innerText()).includes(approvedContent.replaceAll('\n','\\n')));
+      await screenshot(mobile,'ex-agent-mobile-approval-zh-light.png','zh','light');
+      await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
       await desktop.getByTestId('approve-action').click();
       await poll(()=>api(context,'/api/v1/sessions/'+codingSession),x=>x.status===200&&x.value.state==='completed','Approved file task did not complete');
       assert.deepEqual(await fs.readFile(path.join(workspace,'approved.txt')),Buffer.from(approvedContent));
@@ -271,12 +282,13 @@ async function main() {
       await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,mainSession);
       assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft while navigating');
       await preferences(desktop,'zh','dark');await screenshot(desktop,'ex-agent-desktop-conversation-zh-dark.png','zh','dark');
-      const mobileContext=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'zh-CN'});
-      mobileContext.on('page',page=>page.on('pageerror',error=>pageErrors.push(cleanError(error))));
-      mobile=await mobileContext.newPage();await login(mobile);await selectConversation(mobile,mainSession);
+      await selectConversation(mobile,mainSession);
       await mobile.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('/recover'));
       await assertLayout(mobile,{composer:true});
       await screenshot(mobile,'ex-agent-mobile-conversation-zh-light.png','zh','light');
+      await mobile.getByTestId('mobile-sessions').click();
+      await screenshot(mobile,'ex-agent-mobile-conversations-zh-light.png','zh','light');
+      await selectConversation(mobile,mainSession);
       await mobile.getByTestId('mobile-activity').click();await mobile.locator('.activity-item').first().waitFor({state:'visible'});
       await mobile.getByTestId('mobile-results').click();await mobile.locator('#inspector-content').waitFor({state:'visible'});
       await mobile.getByTestId('mobile-conversation').click();

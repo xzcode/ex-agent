@@ -26,7 +26,8 @@ def package_web(root: Path, evidence: Path, output: Path) -> Path:
     require(evidence.is_file() and not evidence.is_symlink(), "browser acceptance report is missing")
     report = json_loads(evidence.read_bytes())
     require(report.get("schema") == "ex-agent-web-acceptance/v1"
-            and report.get("commit") == commit and report.get("result") == "passed"
+            and report.get("commit") == commit and report.get("version") == version
+            and report.get("result") == "passed"
             and report.get("dirty") is False and report.get("real_service") is True,
             "browser acceptance does not match package source or has not passed")
     cases = report.get("cases")

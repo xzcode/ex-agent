@@ -3,8 +3,9 @@ from __future__ import annotations
 import argparse, hashlib, json, os, platform, subprocess, time
 from pathlib import Path
 
-REQUIRED_CHECKS={"cookie-session","csrf-origin","session-create","task-run",
-                 "submission-receipt","event-cursor","rendered-transcript","confirmed-cleanup"}
+REQUIRED_CHECKS={"cookie-session","csrf-origin","native-controls","selected-conversation",
+                 "visible-result","session-create","task-run","submission-receipt",
+                 "event-cursor","rendered-transcript","confirmed-cleanup"}
 
 def capture(output:Path)->str:
     try:
@@ -16,7 +17,7 @@ def capture(output:Path)->str:
         if not output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Not a PNG")
         return "captured"
     except Exception as error:
-        output.with_suffix(".capture-error.txt").write_text(str(error)+"\n")
+        output.with_suffix(".capture-error.txt").write_text(str(error)+"\n", encoding="utf-8")
         return "unavailable"
 
 def main()->None:
@@ -32,7 +33,7 @@ def main()->None:
         deadline=time.monotonic()+170
         observed=None;image="not_reached"
         while process.poll() is None and time.monotonic()<deadline:
-            for line in log.read_text(errors="replace").splitlines():
+            for line in log.read_text(errors="replace", encoding="utf-8").splitlines():
                 try:value=json.loads(line)
                 except json.JSONDecodeError:continue
                 if "nativeWebview" in value:observed=value
@@ -41,16 +42,16 @@ def main()->None:
             time.sleep(.15)
         if process.poll() is None:
             # Preserve the process/error evidence: timeout is not verified execution cleanup.
-            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"timeout","pid":process.pid})+"\n")
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"timeout","pid":process.pid})+"\n", encoding="utf-8")
             raise RuntimeError("Native task/cleanup did not finish before the deadline")
         if process.returncode!=0 or not observed or observed.get("nativeWebview")!="passed":
-            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","exit_code":process.returncode})+"\n")
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","exit_code":process.returncode})+"\n", encoding="utf-8")
             raise RuntimeError("Installed native WebView verification failed; see native-webview.log")
         if not REQUIRED_CHECKS.issubset(set(observed.get("checks",[]))):
-            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","checks":observed.get("checks")})+"\n")
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","checks":observed.get("checks")})+"\n", encoding="utf-8")
             raise RuntimeError("Native workbench did not verify all actual UI and receipt checks")
         if image!="captured":
-            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","screenshot":image})+"\n")
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","screenshot":image})+"\n", encoding="utf-8")
             raise RuntimeError("Native task completed but its actual screenshot could not be captured")
         from PIL import Image
         picture=args.output/"desktop-workspace.png"
@@ -61,14 +62,14 @@ def main()->None:
                     raise RuntimeError("Native screenshot has invalid format or dimensions")
                 frame.verify()
         except Exception as error:
-            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","screenshot_error":str(error)})+"\n")
+            (args.output/"failure.json").write_text(json.dumps({"commit":args.revision,"status":"failed","screenshot_error":str(error)})+"\n", encoding="utf-8")
             raise
     result={"commit":args.revision,"status":"passed","installed_native_task":"passed",
             "checks":observed["checks"],"screenshot":image,"live_provider":"NOT_RUN",
             "screenshot_sha256":hashlib.sha256(picture.read_bytes()).hexdigest(),
             "screenshot_width":width,"screenshot_height":height,
             "physical_user_device":"NOT_RUN","exit_code":process.returncode}
-    (args.output/"result.json").write_text(json.dumps(result,indent=2)+"\n")
+    (args.output/"result.json").write_text(json.dumps(result,indent=2)+"\n", encoding="utf-8")
     print(json.dumps(result))
 
 if __name__=="__main__":main()

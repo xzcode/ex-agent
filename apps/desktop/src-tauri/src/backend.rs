@@ -38,6 +38,8 @@ pub struct Backend {
     child: Child,
     port: u16,
     cookie: String,
+    readiness: Option<mpsc::Receiver<Result<u16, String>>>,
+    bootstrap_nonce: Option<String>,
 }
 
 pub fn verify_resources(root: &Path) -> Result<(), String> {
@@ -101,7 +103,12 @@ pub fn verify_resources(root: &Path) -> Result<(), String> {
             }
             digest.update(&buffer[..n]);
         }
-        if format!("{:x}", digest.finalize()) != entry.sha256 {
+        let actual_sha256: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if actual_sha256 != entry.sha256 {
             return Err("A bundled resource failed its checksum".into());
         }
     }
@@ -150,7 +157,7 @@ fn inventory(
 }
 
 impl Backend {
-    pub fn start(resources: &Path, data: &Path) -> Result<Self, String> {
+    pub fn spawn(resources: &Path, data: &Path) -> Result<Self, String> {
         verify_resources(resources)?;
         fs::create_dir_all(data).map_err(|e| e.to_string())?;
         if fs::symlink_metadata(data)
@@ -228,24 +235,47 @@ impl Backend {
                 }
             }
         });
-        let mut backend = Self {
+        Ok(Self {
             child,
             port: 0,
             cookie: String::new(),
-        };
-        let readiness = receiver
-            .recv_timeout(Duration::from_secs(60))
-            .map_err(|_| "The local service did not become ready in time".to_string())
-            .and_then(|r| r);
-        let port = match readiness {
-            Ok(port) => port,
-            Err(error) => {
-                let _ = backend.shutdown(Duration::from_secs(35));
-                return Err(error);
+            readiness: Some(receiver),
+            bootstrap_nonce: Some(nonce),
+        })
+    }
+
+    // Callers register this Backend as owned before waiting for initialization.
+    // A failed readiness or bootstrap never drops an unconfirmed child handle.
+    pub fn initialize(&mut self, cancelled: impl Fn() -> bool) -> Result<(), String> {
+        let receiver = self
+            .readiness
+            .take()
+            .ok_or("The local service was already initialized")?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let port = loop {
+            if cancelled() {
+                return Err(
+                    "Local service startup was cancelled; shutdown is being confirmed.".into(),
+                );
+            }
+            if Instant::now() >= deadline {
+                return Err("The local service did not become ready in time".into());
+            }
+            match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(result) => break result?,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("The local service readiness channel closed".into())
+                }
             }
         };
-        backend.port = port;
-        let result = backend
+        self.port = port;
+        // The nonce is retained only by the initializer until this one-use exchange.
+        let nonce = self
+            .bootstrap_nonce
+            .take()
+            .ok_or("Missing desktop bootstrap")?;
+        let result = self
             .request(
                 "POST",
                 "/api/desktop-bootstrap",
@@ -254,15 +284,29 @@ impl Backend {
                 false,
             )
             .and_then(|reply| parse_bootstrap_cookie(&reply));
-        match result {
-            Ok(cookie) => {
-                backend.cookie = cookie;
-                Ok(backend)
-            }
-            Err(error) => {
-                let _ = backend.shutdown(Duration::from_secs(35));
-                Err(error)
-            }
+        self.cookie = result?;
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn waiting_test_child() -> Self {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "backend::tests::owned_child_waits_for_stdin_eof",
+                "--nocapture",
+            ])
+            .env("EX_AGENT_TEST_OWNED_CHILD", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Self {
+            child,
+            port: 0,
+            cookie: String::new(),
+            readiness: None,
+            bootstrap_nonce: None,
         }
     }
     pub fn origin(&self) -> String {
@@ -429,6 +473,14 @@ fn parse_bootstrap_cookie(reply: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn owned_child_waits_for_stdin_eof() {
+        if std::env::var_os("EX_AGENT_TEST_OWNED_CHILD").is_some() {
+            let mut content = Vec::new();
+            std::io::stdin().read_to_end(&mut content).unwrap();
+            std::process::exit(0);
+        }
+    }
     #[test]
     fn readiness_is_exact_and_owned() {
         assert_eq!(

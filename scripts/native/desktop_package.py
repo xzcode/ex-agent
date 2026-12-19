@@ -25,7 +25,9 @@ def main():
     args=parser.parse_args()
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     if head!=args.revision:raise ValueError("Native source revision mismatch")
-    version=tomllib.loads((ROOT/"Cargo.toml").read_text())["workspace"]["package"]["version"]
+    version=tomllib.loads((ROOT/"Cargo.toml").read_text( encoding="utf-8"))["workspace"]["package"]["version"]
+    desktop_version=tomllib.loads((ROOT/"apps/desktop/src-tauri/Cargo.toml").read_text( encoding="utf-8"))["package"]["version"]
+    if desktop_version!=version:raise ValueError("Desktop binary version differs from the root workspace version")
     args.output.mkdir(parents=True,exist_ok=False);args.evidence.mkdir(parents=True,exist_ok=True)
     bundle=ROOT/"apps/desktop/src-tauri/target/release/bundle"
     name,suffix=TARGETS[args.target]
@@ -63,14 +65,14 @@ def main():
             run(["codesign","--verify","--deep","--strict",installed])
             binary=installed/"Contents/MacOS/ex-agent-desktop"
             assessment=subprocess.run(["spctl","--assess","--type","execute","--verbose",str(installed)],capture_output=True,text=True)
-            (args.evidence/"gatekeeper.txt").write_text(assessment.stdout+assessment.stderr)
+            (args.evidence/"gatekeeper.txt").write_text(assessment.stdout+assessment.stderr, encoding="utf-8")
             checks.update({"dmg_checksum":"passed","dmg_installation":"passed","code_seal":"passed",
                            "gatekeeper":"accepted" if assessment.returncode==0 else "rejected_unsigned_preview"})
         if not binary or not binary.is_file():raise ValueError("Installed desktop executable is missing")
         with (args.evidence/"installed-package.log").open("wb") as log:
             run([binary,"--smoke-test"],stdout=log,stderr=subprocess.STDOUT,timeout=120)
         run([sys.executable,ROOT/"scripts/native/installed_smoke.py","--binary",binary,"--output",args.evidence/"webview","--revision",head],timeout=190)
-        observed=json.loads((args.evidence/"webview/result.json").read_text())
+        observed=json.loads((args.evidence/"webview/result.json").read_text( encoding="utf-8"))
         if (observed.get("status")!="passed" or observed.get("screenshot")!="captured"
                 or observed.get("commit")!=head or observed.get("exit_code")!=0):
             raise ValueError("Native WebView/screenshot acceptance is incomplete")
@@ -86,7 +88,7 @@ def main():
                                   "real_service":True,
                                   "physical_device":"NOT_RUN","live_provider":"NOT_RUN","screenshot":observed["screenshot"],**checks},
                   "signing":{"production":"NOT_CONFIGURED","macos_notarized":False,"public_store_release":False}}
-        (args.output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        (args.output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n", encoding="utf-8")
         print(json.dumps(manifest))
     finally:
         # Only this owned temporary installation is removed after its subprocesses exit.

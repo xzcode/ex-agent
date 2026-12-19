@@ -47,7 +47,7 @@ class ScreenshotPackageTests(unittest.TestCase):
     def report(self, content):
         self.picture.write_bytes(content)
         record = {"schema": "ex-agent-web-acceptance/v1", "commit": self.commit,
-                  "result": "passed", "dirty": False, "real_service": True,
+                  "version": "1.1.0-rc.1", "result": "passed", "dirty": False, "real_service": True,
                   "cases": [{"name": name, "result": "passed"} for name in REQUIRED_BROWSER_CASES],
                   "screenshots": [{"path": "screenshots/workspace.png", "bytes": len(content),
                                    "sha256": hashlib.sha256(content).hexdigest(), "width": 240, "height": 320}]}

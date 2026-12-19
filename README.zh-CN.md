@@ -25,6 +25,14 @@
 
 [当前真实模型验收](docs/LIVE-ACCEPTANCE.json)为 **pending**。确定性浏览器／原生测试实际运行引擎和工具，但不能替代当前候选版的真实模型验收。Apple 签名、Android 生产签名、真机与商店发行状态分别记录在产物中。详见[发布门禁与平台范围](docs/RELEASE.md)。
 
+## 实际界面
+
+以下为 EX Agent 自有 Web 客户端连接真实服务的原始截图，分别使用桌面与手机视口和确定性测试任务。原生安装验收另外记录在每个发行清单中。[截图摘要与源码身份](docs/screenshots/manifest.json)。
+
+![EX Agent 桌面工作台，中文深色主题](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
+
+[手机对话界面](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [手机确切动作审批](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+
 ## 共用引擎与历史记录
 
 M11–M30 在包含 20 个 crate 的 Rust 工作区实现。本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API，以及 EX Pilot 的可选公共 API 接入共用同一 Runtime。原 M01–M10 教学项目保持独立。

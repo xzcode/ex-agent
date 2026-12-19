@@ -52,7 +52,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev xvfb xauth
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev fonts-noto-cjk xvfb xauth
       - name: Prepare EX Agent artwork and packaging contracts
         run: |
           python -m pip install Pillow==11.3.0
@@ -100,7 +100,7 @@ jobs:
   android:
     name: Android installable application
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -126,10 +126,11 @@ jobs:
           python scripts/native/prepare_android_licenses.py --inventory apps/mobile/android/app/build/reports/runtime-artifacts.json
       - name: Compile APK and verify native policies
         run: gradle --no-daemon --continue --stacktrace -p apps/mobile/android testDebugUnitTest lintDebug assembleDebug
-      - name: Build the actual EX Agent service for native HTTPS acceptance
+      - name: Compile the real EX Agent HTTPS fixture service
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --locked -p agent-service
+          python scripts/native/test_https_fixture.py
       - name: Permit the disposable emulator device
         run: |
           test -c /dev/kvm
@@ -146,7 +147,7 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python scripts/mobile/mobile-android-smoke.py --apk apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk --service-binary target/debug/ex-agent-service --output target/mobile-android/smoke --revision "$EX_AGENT_BUILD_REVISION"
+          script: python scripts/mobile/mobile-android-auth-smoke.py --apk apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk --service target/debug/ex-agent-service --assets apps/web --output target/mobile-android/smoke --revision "$EX_AGENT_BUILD_REVISION"
       - name: Verify APK identity/signature and package accepted output
         run: >-
           python scripts/mobile/mobile-package.py android --revision "$EX_AGENT_BUILD_REVISION"
@@ -174,7 +175,7 @@ jobs:
   ios:
     name: iOS simulator and device archive
     runs-on: macos-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -195,10 +196,6 @@ jobs:
         run: |
           set -o pipefail
           swift test --package-path apps/mobile/ios/ConnectionPolicy 2>&1 | tee target/mobile-ios/policy-tests.log
-      - name: Build the actual EX Agent service for native HTTPS acceptance
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          cargo +1.100.1 build --locked -p agent-service
       - name: Build iOS Simulator app
         run: >-
           xcodebuild -project apps/mobile/ios/EXAgentMobile.xcodeproj -scheme EXAgentMobile
@@ -211,13 +208,22 @@ jobs:
           -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
           -archivePath target/mobile-ios/EXAgentMobile.xcarchive CODE_SIGNING_ALLOWED=NO
           EX_AGENT_BUILD_REVISION="$EX_AGENT_BUILD_REVISION" archive
+      - name: Compile the real EX Agent HTTPS fixture service
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked -p agent-service
+          python scripts/native/test_https_fixture.py
       - name: Install and inspect real iPhone simulator views
         run: >-
           python scripts/mobile/mobile-ios-smoke.py
           --app target/mobile-ios/simulator/Build/Products/Debug-iphonesimulator/EXAgentMobile.app
           --output target/mobile-ios/smoke --revision "$EX_AGENT_BUILD_REVISION"
-          --service-binary target/debug/ex-agent-service
           --visibility-checker target/mobile-ios/visibility-check
+      - name: Complete an authenticated task through actual iOS controls
+        run: >-
+          python scripts/mobile/mobile-ios-auth-smoke.py --service target/debug/ex-agent-service
+          --app target/mobile-ios/simulator/Build/Products/Debug-iphonesimulator/EXAgentMobile.app
+          --assets apps/web --output target/mobile-ios/smoke --revision "$EX_AGENT_BUILD_REVISION"
       - name: Verify iOS package identities and legal provenance
         run: >-
           python scripts/mobile/mobile-package.py ios --revision "$EX_AGENT_BUILD_REVISION"

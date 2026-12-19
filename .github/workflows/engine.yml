@@ -159,6 +159,7 @@ jobs:
           node --test apps/web/tests/*.test.js
       - name: Install pinned browser acceptance tools
         run: |
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           npm ci --prefix tests/web --ignore-scripts --no-audit --no-fund
           cd tests/web
           npx --no-install playwright install --with-deps chromium

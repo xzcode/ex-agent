@@ -25,6 +25,14 @@ Release publication requires the five controller targets, four desktop installer
 
 The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native task tests exercise the real engine and tools but do not certify this candidate against a live provider. Apple signing, production Android signing, physical-device and store distribution status are recorded separately in the packages. See [release gates and platform limits](docs/RELEASE.md).
 
+## Interface previews
+
+Original captures of EX Agent's actual Web client on desktop and phone viewports, using the real service and deterministic test tasks. These are browser previews; native installation acceptance is recorded separately in each release manifest. [Capture hashes and source identity](docs/screenshots/manifest.json).
+
+![EX Agent desktop workbench, Chinese dark theme](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
+
+[Phone conversation](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+
 ## Shared engine and historical evidence
 
 M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's optional API integration share the same Runtime. SQLite recovery, exact-action approvals and independent task verification cover file and process operations. M01–M10 remain standalone and unchanged.

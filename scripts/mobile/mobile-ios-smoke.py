@@ -12,7 +12,6 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
-from native_service_fixture import NativeServiceFixture, sha256
 
 APP = "com.exzone.agent.mobile"
 
@@ -142,73 +141,11 @@ def visible_screenshot(device: str, language: str, pid: str, checker: Path, outp
         raise
 
 
-def authenticated_task(args, device: str) -> dict:
-    """Drive the production SwiftUI/WKWebView app through a separate XCTest runner."""
-    root = Path(__file__).resolve().parents[2]
-    fixture_file = root / "apps/mobile/ios/EXAgentMobileUITests/NativeFixture.json"
-    if fixture_file.exists():
-        raise RuntimeError("Refusing to replace another native fixture resource")
-    derived = args.app.resolve().parents[3]
-    project = root / "apps/mobile/ios/EXAgentMobile.xcodeproj"
-    with NativeServiceFixture(root, args.service_binary, args.revision) as fixture:
-        simctl("keychain", device, "add-root-cert", str(fixture.ca))
-        fixture_file.write_text(json.dumps({"origin": fixture.origin, "token": fixture.token,
-                                            "revision": args.revision}) + "\n")
-        fixture_file.chmod(0o600)
-        try:
-            common = ["xcodebuild", "-project", str(project), "-scheme", "EXAgentMobile",
-                      "-configuration", "Debug", "-sdk", "iphonesimulator",
-                      "-destination", "platform=iOS Simulator,id=" + device,
-                      "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO",
-                      "EX_AGENT_BUILD_REVISION=" + args.revision]
-            for phase, extra in [
-                ("build-for-testing", []),
-                ("test-without-building", ["-parallel-testing-enabled", "NO",
-                  "-maximum-concurrent-test-simulator-destinations", "1",
-                  "-only-testing:EXAgentMobileUITests/NativeTaskTests/testAuthenticatedTaskInTheActualApplication"]),
-            ]:
-                log = args.output / ("native-task-" + phase + ".log")
-                # Xcode may include test input in diagnostics; publish only a scrubbed log.
-                with (fixture.directory / (phase + ".log")).open("wb") as stream:
-                    process = subprocess.Popen([*common, *extra, phase], stdout=stream, stderr=subprocess.STDOUT)
-                    deadline = time.monotonic() + 600
-                    while process.poll() is None and time.monotonic() < deadline:
-                        time.sleep(1)
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait(timeout=20)
-                    contents = (fixture.directory / (phase + ".log")).read_text(errors="replace")
-                    log.write_text(contents.replace(fixture.token, "[test credential]"))
-                    if process.returncode != 0:
-                        raise RuntimeError("Native iOS " + phase + " failed; see its scrubbed log")
-                print("Completed native iOS " + phase, flush=True)
-            runner = Path(simctl("get_app_container", device, APP + ".uitests.xctrunner", "data").strip())
-            native_result = json.loads((runner / "Documents/native-task-result.json").read_text())
-            if native_result != {"status": "passed", "authenticated_native_task": "passed",
-                                 "result": "600", "revision": args.revision}:
-                raise RuntimeError("Native XCTest did not confirm this build's authenticated task")
-            picture = runner / "Documents/ios-task.png"
-            if not picture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
-                raise RuntimeError("Native task screenshot is missing")
-            shutil.copyfile(picture, args.output / "ios-task.png")
-            installed = Path(simctl("get_app_container", device, APP, "app").strip())
-            if sha256(installed / "EXAgentMobile") != sha256(args.app / "EXAgentMobile"):
-                raise RuntimeError("The tested simulator app differs from the packaged application")
-            task = fixture.verify_chain()
-            task.update({"screenshot": "ios-task.png", "system_trust": "temporary_owned_simulator_ca",
-                         "installed_executable_sha256": sha256(installed / "EXAgentMobile")})
-        finally:
-            fixture_file.unlink(missing_ok=True)
-            subprocess.run(["xcrun", "simctl", "terminate", device, APP], capture_output=True, timeout=30)
-    return task
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--service-binary", type=Path, required=True)
     parser.add_argument("--visibility-checker", type=Path, required=True)
     args = parser.parse_args()
     if not args.visibility_checker.is_file():
@@ -244,11 +181,9 @@ def main() -> None:
                 raise RuntimeError("The installed simulator application did not remain running")
             visible = visible_screenshot(device, language, pid, args.visibility_checker, args.output)
             launches.append({"language": language, "launch": "passed", "remainedRunning": True, **visible})
-        native_task = authenticated_task(args, device)
         result = {"sourceRevision": args.revision, "platform": "ios-simulator", "runtime": runtime["identifier"],
                   "deviceType": phone["identifier"], "installed": True, "launches": launches,
-                  "physicalDevice": "NOT_RUN", "liveProvider": "NOT_RUN", "remoteAuthenticatedTask": "passed",
-                  "nativeTask": native_task}
+                  "physicalDevice": "NOT_RUN", "liveProvider": "NOT_RUN", "remoteAuthenticatedTask": "NOT_RUN"}
         (args.output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result))
     finally:

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -90,19 +91,13 @@ def main() -> None:
     root = Path(__file__).resolve().parents[2]
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision) or run("git", "-C", str(root), "rev-parse", "HEAD") != args.revision:
         raise SystemExit("Native package source must be the checked-out exact commit")
+    with (root / "Cargo.toml").open("rb") as stream:
+        root_version = tomllib.load(stream)["workspace"]["package"]["version"]
+    if VERSION != root_version:
+        raise ValueError("Native package version differs from the root workspace version")
     smoke = json.loads(args.smoke_result.read_text())
     if smoke.get("sourceRevision") != args.revision or smoke.get("installed") is not True:
         raise ValueError("Native installation smoke does not identify this source")
-    task = smoke.get("nativeTask", {})
-    if (smoke.get("remoteAuthenticatedTask") != "passed" or task.get("real_service") is not True
-            or task.get("commit") != args.revision or task.get("model_fixture") != "mock"
-            or task.get("result") != "600" or task.get("request_receipt_verified") is not True
-            or task.get("cleanup_confirmed") is not True or task.get("service_exit_code") != 0
-            or not re.fullmatch(r"[0-9a-f]{64}", str(task.get("service_sha256", "")))):
-        raise ValueError("Native authenticated task/receipt/cleanup verification is incomplete")
-    task_picture = args.smoke_result.parent / ("android-task.png" if args.platform == "android" else "ios-task.png")
-    if not task_picture.is_file() or not task_picture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError("Native authenticated task screenshot is missing")
     if args.platform == "android":
         for key in ["nativeConnectionPage", "httpAddressRejectedBeforeWebView", "inlineErrorPersistsAfterBlur"]:
             if smoke.get(key) != "passed": raise ValueError("Android smoke gate is incomplete: " + key)
@@ -114,6 +109,26 @@ def main() -> None:
                or entry.get("remainedRunning") is not True or entry.get("consecutiveVisibleFrames", 0) < 2
                for entry in launches):
             raise ValueError("iOS launch/visible-screen smoke is incomplete")
+    if smoke.get("remoteAuthenticatedTask") != "passed":
+        raise ValueError("The actual native WebView authenticated task has not passed")
+    task = smoke.get("nativeTask", {})
+    if (task.get("real_service") is not True or task.get("commit") != args.revision
+            or task.get("model_fixture") != "mock" or task.get("result") != "600"
+            or task.get("request_receipt_verified") is not True
+            or task.get("cleanup_confirmed") is not True or task.get("service_exit_code") != 0
+            or not re.fullmatch(r"[0-9a-f]{64}", str(task.get("service_sha256", "")))):
+        raise ValueError("Native actual service/task/receipt/cleanup evidence is incomplete")
+    image_record = smoke.get("taskScreenshot", {})
+    image_name = args.platform + "-task.png"
+    if image_record.get("file") != image_name:
+        raise ValueError("A named original native task screenshot is required")
+    task_image = args.smoke_result.parent / image_name
+    image_content = task_image.read_bytes()
+    image_digest = hashlib.sha256(image_content).hexdigest()
+    if (not image_content.startswith(b"\x89PNG\r\n\x1a\n")
+            or image_record.get("bytes") != len(image_content)
+            or image_record.get("sha256") != image_digest):
+        raise ValueError("The original native task screenshot differs from smoke evidence")
     distribution = args.output
     distribution.mkdir(parents=True, exist_ok=False)
     args.output = Path(tempfile.mkdtemp(prefix="ex-agent-mobile-package-"))
@@ -170,6 +185,8 @@ def main() -> None:
             assert tuple(int(part) for part in data["MinimumOSVersion"].split(".")) >= (16, 4)
             assert data["DTPlatformName"] == ("iphonesimulator" if kind == "simulator" else "iphoneos")
             executable = path / data["CFBundleExecutable"]
+            if kind == "simulator" and hashlib.sha256(executable.read_bytes()).hexdigest() != task.get("installed_executable_sha256"):
+                raise ValueError("The packaged simulator executable differs from the native task-tested app")
             architectures = run("xcrun", "lipo", "-archs", str(executable)).split()
             assert "arm64" in architectures
             info[kind] = {"platform": data["DTPlatformName"], "architectures": architectures, "minimumOS": data["MinimumOSVersion"]}
@@ -181,13 +198,14 @@ def main() -> None:
         result["files"].append(checksum(destination))
         result["builds"] = info
         result["signing"] = "Device archive built with CODE_SIGNING_ALLOWED=NO; not an installable signed IPA or TestFlight upload"
+    published_image = f"EX-Agent-{VERSION}-{args.platform}-task.png"
+    shutil.copyfile(task_image, args.output / published_image)
     shutil.copyfile(root / "docs/clients-native.md", args.output / "clients-native.md")
     shutil.copytree(root / "apps/native-licenses", args.output / "licenses")
     result.update({"schema":"ex-agent-native/v1","kind":args.platform,"commit":args.revision,"target":args.platform,
                    "verification":{"package":"passed","smoke":"passed",
                      "authenticated_native_task":smoke.get("remoteAuthenticatedTask","NOT_RUN"),
-                     "real_service":True,
-                     "physical_device":"NOT_RUN","live_provider":"NOT_RUN"}})
+                     "real_service":True,"physical_device":"NOT_RUN","live_provider":"NOT_RUN"}})
     result["assets"] = {path.relative_to(args.output).as_posix():
                        {"bytes":path.stat().st_size,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
                        for path in sorted(args.output.rglob("*")) if path.is_file()}
@@ -198,15 +216,13 @@ def main() -> None:
         for path in sorted(args.output.rglob("*")):
             if path.is_file(): archive.write(path, path.relative_to(args.output).as_posix())
     payloads = {archive_name:{"bytes":archive_path.stat().st_size,"sha256":hashlib.sha256(archive_path.read_bytes()).hexdigest()}}
-    screenshot_name = f"EX-Agent-{VERSION}-{args.platform}-task.png"
-    shutil.copyfile(task_picture, distribution / screenshot_name)
-    payloads[screenshot_name] = {"bytes":(distribution / screenshot_name).stat().st_size,
-                                "sha256":hashlib.sha256((distribution / screenshot_name).read_bytes()).hexdigest()}
     if args.platform == "android":
         apk_name = f"EX-Agent-Mobile-{VERSION}-android-debug.apk"
         shutil.copyfile(args.output / apk_name, distribution / apk_name)
         payloads[apk_name] = {"bytes":(distribution / apk_name).stat().st_size,
                               "sha256":hashlib.sha256((distribution / apk_name).read_bytes()).hexdigest()}
+    shutil.copyfile(task_image, distribution / published_image)
+    payloads[published_image] = {"bytes": len(image_content), "sha256": image_digest}
     outer = {"schema":"ex-agent-native/v1","kind":args.platform,"version":VERSION,"commit":args.revision,
              "target":args.platform,"assets":payloads,"package_manifest":"package-manifest.json",
              "verification":result["verification"],"signing":{"description":result["signing"],

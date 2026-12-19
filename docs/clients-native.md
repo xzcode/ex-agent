@@ -60,8 +60,17 @@ Kotlin2.3.10、SDK36。iOS使用工作流记录的Xcode与Simulator版本。
 
 可复用工作流 `.github/workflows/clients-native.yml` 执行策略测试、真实编译、
 包身份检查和安装/启动检查，成功后才生成包含确切源码及SHA-256的分发清单。
-桌面原生WebView检查运行EX Agent自己的确定性任务并验证Cookie、CSRF、事件游标
-与已确认清理；其结果与真实模型质量、手机真机和公网可达性分别记录。
+桌面、Android、iOS 的验收都必须在实际原生 WebView 中操作创建会话、填写任务与
+发送按钮，看到确定性 `/chain` 任务完成并显示 `600`。桌面同时验证 Cookie、CSRF、
+所选会话、连续事件游标与已确认清理；手机使用真实 EX Agent 服务的 HTTPS 入口，
+通过实际登录表单进入工作台。只有任务流通过、原始截图摘要一致且安装检查成功，
+才生成可发布分发清单。截图保留原始像素，作为独立发布资产提供。
+
+移动验收生成一次性本地 CA，在专属 Android 模拟器系统信任库或 iOS Simulator
+钥匙串中安装根证书；应用继续使用普通平台证书校验。Android 根证书仅通过专属
+模拟器的临时 mount namespace 加入 Conscrypt CA 目录，结束后卸载；不改应用
+网络安全配置，不关闭 TLS 验证或 SELinux。私有证书、访问凭据、XCTest 临时构建
+资源与结果包不进入证据上传目录。真实模型质量、手机真机和公网可达性分别记录。
 
 Android/iOS原生连接及生命周期逻辑部分改写自Apache-2.0授权的EX Pilot源码；
 原始LICENSE、NOTICE和来源说明保留在 `apps/native-licenses/`，随应用包分发。

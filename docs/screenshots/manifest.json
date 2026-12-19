@@ -1,0 +1,49 @@
+{
+  "schema": "ex-agent-interface-previews/v1",
+  "version": "1.1.0-rc.1",
+  "capture_type": "actual Web browser, desktop and phone viewports",
+  "source_state": "development working tree; exact Web asset hashes below",
+  "live_provider": "not_run",
+  "model": "deterministic local fixtures",
+  "screenshots": [
+    {
+      "file": "ex-agent-desktop-conversation-zh-dark.png",
+      "sha256": "7460ced856167a0e1f4b2992b680b1e4906e1c6e1ae53747e6869925864615e7",
+      "bytes": 115600,
+      "width": 1440,
+      "height": 1000,
+      "language": "zh",
+      "theme": "dark",
+      "original": true
+    },
+    {
+      "file": "ex-agent-mobile-conversation-zh-light.png",
+      "sha256": "04fc6531a0a5c8cac17014201bcd7b73ecb6617593db359571b605492a95ff4c",
+      "bytes": 45975,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "file": "ex-agent-mobile-approval-zh-light.png",
+      "sha256": "b3f41698bf1f6e633384933b2b44c07e5b6ea1d14ac8cd82f21e2fb72eb82e34",
+      "bytes": 74981,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    }
+  ],
+  "web_sources": {
+    "apps/web/index.html": "f4ee86a3b4a4edc6ceb9d576b5204d17f50f70604a48625dc058ccca4643876c",
+    "apps/web/app.js": "a374fa14eb7edcfb4b031821245527ef2891dfb7ae8ff1706311979c6cdab6e9",
+    "apps/web/domain.js": "1114c684775ee7f7c68293fb320c3190b410a53466282cb2b7ef05205b4d7027",
+    "apps/web/markdown.js": "90220f2f2ff95678645e5e52b717d97a19af79939af40604fc2e667d4970ad5b",
+    "apps/web/i18n.js": "3570d9ac86c049b7070f2bd80dfd299e20bfd847dd803e56fd35a064e5664557",
+    "apps/web/styles.css": "e14e2038e5b465f3ae3764ea30f953167c62c2cc265d8d5982c549f56ad8393d",
+    "apps/web/icon.svg": "08aff6aa1f235c73f7a83659f13076e889754a3eb4506b4523d2475826720e58"
+  }
+}
