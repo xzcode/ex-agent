@@ -212,7 +212,7 @@ function exAgentApp() {
         </header>
         <div id="workspace" class="workspace">
           <section class="chat-column">
-            <div id="conversation" class="conversation-scroll" tabindex="-1" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <div id="conversation" class="conversation-scroll" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
             <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}${label('jumpLatest')}</button>
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <form id="composer-form" class="composer">
