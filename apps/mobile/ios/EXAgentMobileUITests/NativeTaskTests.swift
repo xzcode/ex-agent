@@ -67,7 +67,26 @@ final class NativeTaskTests: XCTestCase {
         newConversation.tap()
         let create = web.buttons["Create conversation"].firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 15))
-        create.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { create.isEnabled && create.isHittable }, "The actual create control did not become available")
+        let createPoint = create.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let createFrame = create.frame
+        let webFrame = web.frame
+        let point = createPoint.screenPoint
+        let documentsBeforeCreate = try XCTUnwrap(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        try app.screenshot().pngRepresentation.write(to: documentsBeforeCreate.appendingPathComponent("native-create-before.png"), options: .atomic)
+        let createGeometry: [String: Any] = [
+            "button": ["x": createFrame.minX, "y": createFrame.minY, "width": createFrame.width, "height": createFrame.height],
+            "webview": ["x": webFrame.minX, "y": webFrame.minY, "width": webFrame.width, "height": webFrame.height],
+            "tap": ["x": point.x, "y": point.y],
+            "keyboards": app.keyboards.count,
+            "pickerWheels": app.pickerWheels.count,
+            "menus": app.menus.count,
+        ]
+        try JSONSerialization.data(withJSONObject: createGeometry, options: [.prettyPrinted]).write(to: documentsBeforeCreate.appendingPathComponent("native-create-geometry.json"), options: .atomic)
+        XCTAssertTrue(createFrame.width > 0 && createFrame.height > 0 && webFrame.contains(point) && app.frame.contains(point), "The actual create control is outside the visible application")
+        // Tap the centre of the matched visible button once. Retain its actual
+        // geometry and the pre-tap screen to diagnose native input overlays.
+        createPoint.tap()
         XCTAssertTrue(waitUntil(timeout: 15) { !create.exists || !create.isHittable }, "The conversation creation dialog did not close")
         let send = web.buttons["Send task"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 10))

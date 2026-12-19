@@ -156,6 +156,12 @@ def main() -> None:
             controls = container / "native-auth-controls.json"
             if controls.is_file():
                 shutil.copyfile(controls, args.output / "auth-controls.json")
+            before_create = container / "native-create-before.png"
+            if before_create.is_file() and before_create.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                shutil.copyfile(before_create, args.output / "auth-create-before.png")
+            geometry = container / "native-create-geometry.json"
+            if geometry.is_file():
+                shutil.copyfile(geometry, args.output / "auth-create-geometry.json")
         except Exception:
             pass
         if not captured:
