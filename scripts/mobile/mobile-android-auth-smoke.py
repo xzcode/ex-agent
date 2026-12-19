@@ -27,21 +27,51 @@ def clean(value: str) -> str:
     return value.replace(SECRET, "[redacted]") if SECRET else value
 
 
-def adb(*arguments: str, timeout: int = 60, check: bool = True) -> str:
+def adb_result(*arguments: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(["adb", *arguments], text=True, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired as error:
+        return subprocess.run(["adb", *arguments], text=True, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
         raise RuntimeError("Android device command exceeded its deadline") from None
+
+
+def adb(*arguments: str, timeout: int = 60, check: bool = True) -> str:
+    result = adb_result(*arguments, timeout=timeout)
     if check and result.returncode:
-        raise RuntimeError("Android device command failed: " + clean(result.stderr + result.stdout))
+        raise RuntimeError(f"Android device command failed (exit {result.returncode}): "
+                           + clean(result.stderr + result.stdout))
     return result.stdout
 
 
 def hierarchy(path: Path) -> ET.Element:
-    adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ex-agent-auth-smoke.xml")
-    source = adb("shell", "cat", "/sdcard/ex-agent-auth-smoke.xml")
-    path.write_text(clean(source), encoding="utf-8")
-    return ET.fromstring(source)
+    for attempt in range(1, 4):
+        # Never read a previous dump after a failing or interrupted command.
+        remote = "/sdcard/ex-agent-auth-" + uuid.uuid4().hex + ".xml"
+        try:
+            result = adb_result("shell", "uiautomator", "dump", "--windows", remote)
+            if result.returncode:
+                record = {"snapshot": path.name, "attempt": attempt, "exit_code": result.returncode,
+                          "stdout": clean(result.stdout[-4096:]), "stderr": clean(result.stderr[-4096:])}
+                with path.with_suffix(".dump-failures.jsonl").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record) + "\n")
+                # CI has observed the dump tool report success yet exit nonzero.
+                # Retry only that exact read-only failure, never a device-offline
+                # error, an interaction, a malformed XML document or a failed task.
+                reported_dump = result.stdout.strip() == "UI hierchary dumped to: " + remote
+                if attempt < 3 and reported_dump and not result.stderr.strip():
+                    print(f"UI dump exited {result.returncode}; retrying read-only capture ({attempt + 1}/3)", flush=True)
+                    time.sleep(0.5)
+                    continue
+                raise RuntimeError(f"Android UI dump failed (exit {result.returncode}): "
+                                   + clean(result.stderr + result.stdout))
+            source = adb("shell", "cat", remote)
+            path.write_text(clean(source), encoding="utf-8")
+            return ET.fromstring(source)
+        finally:
+            try:
+                adb("shell", "rm", "-f", remote, timeout=15, check=False)
+            except RuntimeError:
+                pass
+    raise RuntimeError("Android UI dump exhausted its capture attempts")
 
 
 def nodes(tree: ET.Element):
