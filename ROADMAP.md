@@ -35,7 +35,7 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 
 架构方案：[ARCHITECTURE.md](docs/ARCHITECTURE.md)；详细阶段及验收：[ENGINE_ROADMAP.md](docs/ENGINE_ROADMAP.md)。
 
-当前：M11–M30 工程实现已落地。统一 Runtime、原始模型 HTTP/SSE、SQLite 恢复、权限与实际执行器继续复用；新增本地/远程 Worker、受控子 Agent 调度、Rust SDK、HTTP API、EX Pilot 适配和五平台打包发布流水线。工程验收、跨平台 CI 与真实模型验收分别记录，稳定版必须通过发布门禁。见 [M26–M30 验收](docs/M26-M30-ACCEPTANCE.md)。
+历史基线：M11–M30 工程实现已落地。统一 Runtime、原始模型 HTTP/SSE、SQLite 恢复、权限与实际执行器继续复用；新增本地/远程 Worker、受控子 Agent 调度、Rust SDK、HTTP API、EX Pilot 适配和五平台打包发布流水线。工程验收、跨平台 CI 与真实模型验收分别记录，稳定版必须通过发布门禁。见 [M26–M30 验收](docs/M26-M30-ACCEPTANCE.md)。
 
 | 阶段 | 范围 | 目标 |
 |---|---|---|
@@ -47,3 +47,20 @@ M10 提取 AgentRuntime，增加生命周期事件、有限重试、请求及已
 M26–M30 交付说明：[API/SDK](docs/api.md)、[Worker](docs/workers.md)、[多 Agent 调度](docs/scheduler.md)、[发布与支持矩阵](docs/RELEASE.md)。M11–M15、M16–M20、M21–M25 验收另作历史记录。前十课源码和原有教学 workflow 保持不变。
 
 M30 已完成：OpenAI Responses / `gpt-6-luna` 的 Basic、Coding、Office 独立真实验收全部通过；[v1.0.0](https://github.com/xzcode/ex-agent/releases/tag/v1.0.0) 已完成同提交五平台 CI、全部附件内容核验和正式发布。其他 provider/model 的真实兼容性单独记录。后续优化以用户实际任务、平台支持和当前文档明确的缺口为依据，不将编译成功或模型结束当作所有功能验收完成。
+
+## 第三阶段：独立应用与多端体验（M31–M38）
+
+EX Agent 在自己的仓库维护产品界面与原生客户端。EX Pilot 作为可选的公共 API 使用者，不替代本阶段产品交付。当前开发版本为 **1.1.0-rc.1**。截至 2026-12-20（Asia/Shanghai），M31–M38 均保持进行中，完整同提交验收和候选版发布尚未全部通过；阶段范围和逐项门槛见 [M31–M38 计划](docs/M31-M38-PLAN.md)。
+
+| 里程碑 | 范围 | 验收入口 | 状态 |
+|---|---|---|---|
+| M31 | EX Agent 工作台、主题、语言与品牌 | Web 状态测试及原始界面截图 | 进行中 |
+| M32 | Windows、macOS 两架构、Linux 桌面包 | 从安装包启动原生 WebView 与服务，完成任务和清理 | 进行中 |
+| M33 | 独立 Web、浏览器认证与部署 | 实际 HTTP 服务和浏览器流程 | 进行中 |
+| M34 | 独立 Android App | APK 身份、安装、原生 UI 认证任务 | 进行中 |
+| M35 | 独立 iOS App | Simulator 认证任务、设备归档；签名另列 | 进行中 |
+| M36 | 持久会话、多设备读取、回执及并发元数据 | 双浏览器、分页、revision 和未知回执回归 | 进行中 |
+| M37 | 搜索、快捷键、审批审阅、手机操作、无障碍标签 | 键盘、短屏、手机及完整工具参数检查 | 进行中 |
+| M38 | 同源多平台产物、摘要、许可证与发布 | 全部强制工程及原生门禁通过后创建 Release | 进行中 |
+
+构建成功、确定性任务通过、真实模型通过和签名／商店发行是不同结果，分别记录；最终发行状态以确切提交的 CI 与 Release 为准。当前 [LIVE-ACCEPTANCE.json](docs/LIVE-ACCEPTANCE.json) 为 `pending`，M30 的历史真实模型报告不能用于放行当前稳定版。

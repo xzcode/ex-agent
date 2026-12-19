@@ -436,6 +436,145 @@ impl Engine {
     pub async fn session(self: &Arc<Self>, id: &str) -> Result<SessionView, ApiError> {
         Ok(self.slot(id).await?.lock().await.view.clone())
     }
+    pub fn catalog(&self) -> HostCatalog {
+        let connections = self
+            .options
+            .allowed_connections
+            .iter()
+            .filter_map(|id| {
+                self.config.connections.get(id).map(|c| ConnectionInfo {
+                    id: id.clone(),
+                    provider: match c.provider {
+                        agent_protocol::ProviderKind::Mock => "mock",
+                        agent_protocol::ProviderKind::OpenAiResponses => "openai_responses",
+                        agent_protocol::ProviderKind::ChatCompletions => "chat_completions",
+                        agent_protocol::ProviderKind::Anthropic => "anthropic",
+                        agent_protocol::ProviderKind::Gemini => "gemini",
+                    }
+                    .into(),
+                    model: c.model.clone(),
+                })
+            })
+            .collect();
+        HostCatalog {
+            product: "EX Agent".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            connections,
+            profiles: self.options.allowed_profiles.clone(),
+            workspaces: self.options.allowed_workspaces.clone(),
+            workers: self.options.allowed_workers.clone(),
+            max_prompt_bytes: self.options.max_prompt_bytes,
+        }
+    }
+    /// Paginated discovery never assembles every saved runtime or consumes loaded-session slots.
+    pub async fn sessions(&self, after: &str, limit: usize) -> Result<SessionPage, ApiError> {
+        if (!after.is_empty() && !valid_id(after)) || limit == 0 || limit > 100 {
+            return Err(ApiError::invalid(
+                "invalid session cursor or limit (1..100)",
+            ));
+        }
+        let mut records = self.ledger.list(after, limit + 1)?;
+        let has_more = records.len() > limit;
+        records.truncate(limit);
+        let loaded = self.slots.lock().await.clone();
+        let mut sessions = Vec::with_capacity(records.len());
+        for record in records {
+            let id = &record.config.id;
+            let saved = self.store.load(id).map_err(|_| ApiError::internal())?;
+            let event_cursor = saved.as_ref().map_or(0, |s| s.snapshot.event_sequence);
+            let view = if let Some(slot) = loaded.get(id) {
+                slot.lock().await.view.clone()
+            } else {
+                // A previous process's running admission is uncertain until opened/reconciled.
+                // Index rows never grant approval or infer cleanup from a persisted state label.
+                SessionView {
+                    id: id.clone(),
+                    state: if record.state == "running" {
+                        "unknown".into()
+                    } else {
+                        record.state.clone()
+                    },
+                    request_id: record.request_id.clone(),
+                    report: saved
+                        .as_ref()
+                        .and_then(|s| s.snapshot.last_report.clone())
+                        .filter(|r| r.run_id == record.expected_run_id),
+                    pending: None,
+                    cleanup_confirmed: false,
+                }
+            };
+            let last_prompt = view
+                .request_id
+                .as_ref()
+                .map(|request| self.ledger.request(id, request))
+                .transpose()?
+                .flatten()
+                .map(|r| r.prompt.chars().take(240).collect());
+            let metadata = self.ledger.metadata(id)?;
+            sessions.push(SessionIndexItem {
+                metadata,
+                config: record.config,
+                view,
+                last_prompt,
+                event_cursor,
+            });
+        }
+        let next_cursor = if has_more {
+            sessions.last().map(|s| s.config.id.clone())
+        } else {
+            None
+        };
+        Ok(SessionPage {
+            sessions,
+            next_cursor,
+            has_more,
+        })
+    }
+    pub fn metadata(&self, id: &str) -> Result<SessionMetadata, ApiError> {
+        if !valid_id(id) {
+            return Err(ApiError::invalid("invalid session id"));
+        }
+        self.ledger
+            .load(id)?
+            .ok_or_else(|| ApiError::new(404, "not_found", "session not found"))?;
+        self.ledger.metadata(id)
+    }
+    pub fn update_metadata(
+        &self,
+        id: &str,
+        mut update: UpdateSessionMetadata,
+    ) -> Result<SessionMetadata, ApiError> {
+        self.ensure_open()?;
+        if !valid_id(id) {
+            return Err(ApiError::invalid("invalid session id"));
+        }
+        update.title = update
+            .title
+            .map(|title| title.trim().to_owned())
+            .filter(|title| !title.is_empty());
+        if update
+            .title
+            .as_ref()
+            .is_some_and(|title| title.chars().count() > 120 || title.chars().any(char::is_control))
+        {
+            return Err(ApiError::invalid(
+                "session title must contain at most 120 characters without control characters",
+            ));
+        }
+        self.ledger.update_metadata(id, update)
+    }
+    pub fn request(&self, id: &str, request_id: &str) -> Result<RequestRecord, ApiError> {
+        if !valid_id(id) || !valid_id(request_id) {
+            return Err(ApiError::invalid("invalid session or request id"));
+        }
+        self.ledger.request(id, request_id)?.ok_or_else(|| {
+            ApiError::new(
+                404,
+                "not_found",
+                "admission receipt not found; absence does not authorize replay",
+            )
+        })
+    }
     pub fn events(&self, id: &str, after: u64, limit: usize) -> Result<EventPage, ApiError> {
         if !valid_id(id) || limit == 0 || limit > 1000 {
             return Err(ApiError::invalid(

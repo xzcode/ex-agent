@@ -17,3 +17,9 @@ max_prompt_bytes = 262144
 # worker name from config.example.toml and allowed_workers; do not send a local path.
 # engine_config = "/private/ex-agent.toml"
 # runtime_roots = ["/opt/trusted-toolchain"]
+
+# Optional independent Web client, served by this same EX Agent process.
+# Keep assets outside all model-writable workspaces. TLS proxy preserves this Host.
+# [browser]
+# origin = "https://agent.example.com"
+# assets = "/opt/ex-agent/web"

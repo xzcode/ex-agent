@@ -1,4 +1,4 @@
-name: Engine M11-M30 verification and packages
+name: EX Agent engine and independent clients
 on:
   push:
     paths:
@@ -7,6 +7,18 @@ on:
       - 'rust-toolchain.toml'
       - 'config.example.toml'
       - 'crates/**'
+      - 'apps/**'
+      - 'assets/brand/**'
+      - 'tests/web/**'
+      - 'scripts/client_release.py'
+      - 'scripts/package_web.py'
+      - 'scripts/stage_release.py'
+      - 'scripts/test_client_release.py'
+      - 'scripts/mobile/**'
+      - 'scripts/native/**'
+      - 'docs/CLIENTS.md'
+      - 'docs/clients-native.md'
+      - '.github/workflows/clients-native.yml'
       - 'scripts/check_architecture.py'
       - 'scripts/check_cli_ux.py'
       - 'scripts/package_release.py'
@@ -28,6 +40,18 @@ on:
       - 'rust-toolchain.toml'
       - 'config.example.toml'
       - 'crates/**'
+      - 'apps/**'
+      - 'assets/brand/**'
+      - 'tests/web/**'
+      - 'scripts/client_release.py'
+      - 'scripts/package_web.py'
+      - 'scripts/stage_release.py'
+      - 'scripts/test_client_release.py'
+      - 'scripts/mobile/**'
+      - 'scripts/native/**'
+      - 'docs/CLIENTS.md'
+      - 'docs/clients-native.md'
+      - '.github/workflows/clients-native.yml'
       - 'scripts/check_architecture.py'
       - 'scripts/check_cli_ux.py'
       - 'scripts/package_release.py'
@@ -52,7 +76,7 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -99,6 +123,8 @@ jobs:
         run: |
           python3 scripts/test_release.py
           python3 scripts/test_live_acceptance.py
+          python3 scripts/test_client_release.py
+          python3 scripts/native/test_web_package.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Compile workspace
@@ -122,6 +148,43 @@ jobs:
           cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --session ci --events-after 0
           cargo run --locked -p agent-cli -- --db .ex-agent/ci.sqlite --list-sessions
           cargo run --locked -p agent-cli -- --check-environment
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/web/package-lock.json
+      - name: Verify standalone Web state, rendering and translations
+        run: |
+          node --check apps/web/app.js
+          node --test apps/web/tests/*.test.js
+      - name: Install pinned browser acceptance tools
+        run: |
+          npm ci --prefix tests/web --ignore-scripts --no-audit --no-fund
+          cd tests/web
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify actual Web tasks, cross-device sessions and mobile layouts
+        run: node tests/web/acceptance.mjs
+      - name: Package Web only after actual same-source browser acceptance
+        run: python3 scripts/package_web.py
+      - name: Upload accepted standalone Web client
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex-agent-web-client
+          path: dist/web/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain original Web acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex-agent-web-evidence
+          path: |
+            target/web-acceptance/report.json
+            target/web-acceptance/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
+  clients:
+    uses: ./.github/workflows/clients-native.yml
   package:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -181,10 +244,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   publish:
-    needs: package
+    needs: [verify, package, clients]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     concurrency:
       group: ex-agent-release
       cancel-in-progress: false
@@ -197,8 +260,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: ex-agent-*
-          path: dist
-          merge-multiple: true
+          path: downloaded
+          merge-multiple: false
+      - name: Stage named controller inputs without flattening native manifests
+        run: python3 scripts/stage_release.py
       - name: Verify exact commit assets and publish the version
         env:
           GH_TOKEN: ${{ github.token }}

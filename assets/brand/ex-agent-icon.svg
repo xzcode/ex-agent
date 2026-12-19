@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">EX Agent</title>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#6256e8"/>
+  <polygon points="256,82 414,386 341,386 256,215 171,386 98,386" fill="#ffffff"/>
+  <polygon points="206,288 306,288 334,343 178,343" fill="#ffffff"/>
+  <rect x="324" y="368" width="160" height="104" rx="28" fill="#4034b8"/>
+  <rect x="348" y="392" width="15" height="56" fill="#ffffff"/>
+  <rect x="348" y="392" width="36" height="12" fill="#ffffff"/>
+  <rect x="348" y="414" width="31" height="11" fill="#ffffff"/>
+  <rect x="348" y="436" width="36" height="12" fill="#ffffff"/>
+  <polygon points="399,392 415,392 451,448 435,448" fill="#ffffff"/>
+  <polygon points="435,392 451,392 415,448 399,448" fill="#ffffff"/>
+</svg>

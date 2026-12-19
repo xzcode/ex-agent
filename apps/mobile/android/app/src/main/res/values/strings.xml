@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EX Agent</string>
+    <string name="connections">Connections</string>
+    <string name="connection_intro">Your projects, tasks and approvals, wherever you work.</string>
+    <string name="connection_help">Connect to your EX Agent HTTPS address, then pair this device using an invitation from that workspace.</string>
+    <string name="connection_name">Connection name</string>
+    <string name="connection_address">HTTPS address</string>
+    <string name="connection_placeholder">https://pilot.example.com:7443</string>
+    <string name="save_connect">Save and connect</string>
+    <string name="new_connection">New connection</string>
+    <string name="saved_connections">Saved connections</string>
+    <string name="connect">Connect</string>
+    <string name="return_workspace">Return to workspace</string>
+    <string name="forget">Forget</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="back">Back</string>
+    <string name="more_actions">More actions</string>
+    <string name="reload">Reload page</string>
+    <string name="retry">Retry connection</string>
+    <string name="disconnect">Disconnect on this device</string>
+    <string name="clear_notice">Switching connections clears the current browser session on this device. Server tasks keep running. Use the workspace device settings to revoke a device.</string>
+    <string name="forget_notice">Remove this saved address? If it is connected, its local browser session will also be cleared. Server tasks keep running.</string>
+    <string name="reload_notice">Reload this page? Unsent text in the current page may be lost. Submitted tasks keep running.</string>
+    <string name="disconnect_notice">Clear the local browser session and return to connections? Server tasks keep running.</string>
+    <string name="invalid_address">Enter an HTTPS origin without a username, password, query or fragment. Use the root address of the remote listener.</string>
+    <string name="invalid_name">Enter a connection name.</string>
+    <string name="storage_failed">The connection state could not be saved. Retry when device storage is available.</string>
+    <string name="opening">Opening workspace…</string>
+    <string name="clearing">Clearing the previous device session…</string>
+    <string name="connection_failed">The workspace could not be loaded. Check the address and network, then retry.</string>
+    <string name="tls_failed">A trusted HTTPS connection could not be established. Check the server certificate and address.</string>
+    <string name="process_failed">The page stopped. Reload to reconnect; submitted tasks are still managed by the server.</string>
+    <string name="webview_update">Update Android System WebView to version 111 or newer, then retry.</string>
+    <string name="external_link">Open in your browser?</string>
+    <string name="external_notice">This link leaves the connected workspace. It opens in the system browser with a separate browser session.</string>
+    <string name="open_browser">Open browser</string>
+    <string name="blocked_link">This link cannot be opened inside the workspace.</string>
+    <string name="preview_build">Mobile preview %1$s · %2$s</string>
+</resources>

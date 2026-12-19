@@ -129,6 +129,55 @@ impl Client {
     pub async fn health(&self) -> Result<serde_json::Value, ApiError> {
         self.request(Method::GET, "v1/health", None).await
     }
+    pub async fn catalog(&self) -> Result<HostCatalog, ApiError> {
+        self.request(Method::GET, "v1/catalog", None).await
+    }
+    pub async fn sessions(&self, after: &str, limit: usize) -> Result<SessionPage, ApiError> {
+        if !after.is_empty() {
+            check(after)?;
+        }
+        if limit == 0 || limit > 100 {
+            return Err(ApiError::invalid("session limit must be 1..100"));
+        }
+        self.request(
+            Method::GET,
+            &format!("v1/sessions?after={after}&limit={limit}"),
+            None,
+        )
+        .await
+    }
+    pub async fn session_metadata(&self, id: &str) -> Result<SessionMetadata, ApiError> {
+        check(id)?;
+        self.request(Method::GET, &format!("v1/sessions/{id}/metadata"), None)
+            .await
+    }
+    pub async fn update_session_metadata(
+        &self,
+        id: &str,
+        update: &UpdateSessionMetadata,
+    ) -> Result<SessionMetadata, ApiError> {
+        check(id)?;
+        self.request(
+            Method::POST,
+            &format!("v1/sessions/{id}/metadata"),
+            Some(encode(update)?),
+        )
+        .await
+    }
+    pub async fn request_receipt(
+        &self,
+        id: &str,
+        request_id: &str,
+    ) -> Result<RequestRecord, ApiError> {
+        check(id)?;
+        check(request_id)?;
+        self.request(
+            Method::GET,
+            &format!("v1/sessions/{id}/requests/{request_id}"),
+            None,
+        )
+        .await
+    }
     pub async fn create_session(&self, request: &CreateSession) -> Result<SessionView, ApiError> {
         self.request(Method::POST, "v1/sessions", Some(encode(request)?))
             .await

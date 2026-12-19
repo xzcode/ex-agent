@@ -18,15 +18,21 @@ TARGETS = (
     "aarch64-apple-darwin", "x86_64-pc-windows-msvc",
 )
 BINARIES = ("ex-agent", "ex-agent-service", "ex-agent-worker")
+WEB_FILES = (
+    "apps/web/index.html", "apps/web/app.js", "apps/web/domain.js",
+    "apps/web/markdown.js", "apps/web/i18n.js", "apps/web/styles.css",
+    "apps/web/icon.svg",
+)
 PACKAGE_FILES = (
     "README.md", "README.zh-CN.md", "config.example.toml", "service.example.toml", "worker.example.json",
     "docs/ENGINE_GUIDE.md", "docs/api.md", "docs/workers.md", "docs/scheduler.md",
     "docs/RELEASE.md", "docs/RELEASE-NOTES.md", "docs/CLI-UX-VERIFICATION.md",
     "docs/M26-M30-ACCEPTANCE.md", "docs/M30-RELEASE-NOTES.md", "docs/M30-LIVE-ACCEPTANCE.json",
-)
+    "docs/CLIENTS.md", "docs/clients-native.md",
+) + WEB_FILES
 EVIDENCE_PATH = "docs/LIVE-ACCEPTANCE.json"
 CHECKS = ("basic", "coding", "office")
-SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/live_acceptance.py", "scripts/release_support.py")
+SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/live_acceptance.py", "scripts/release_support.py") + WEB_FILES
 HEX_SHA = re.compile(r"[0-9a-f]{64}")
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 NORMALIZED_VERSION = "<workspace-release-version>"
@@ -64,6 +70,19 @@ def version_at(root: Path) -> str:
     version = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
     require(isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", version) is not None,
             "version must be an explicit stable or release-candidate version")
+    return version
+
+
+def require_release_identity(root: Path, commit: str) -> str:
+    """Bind release naming to HEAD separately from version-normalized live evidence."""
+    require(COMMIT_SHA.fullmatch(commit) is not None, "release source requires a full commit ID")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    require(head == commit, "checkout HEAD differs from the publication commit")
+    committed = subprocess.check_output(["git", "show", commit + ":Cargo.toml"],
+                                       cwd=root, text=True, encoding="utf-8")
+    version = version_at(root)
+    require(tomllib.loads(committed)["workspace"]["package"]["version"] == version,
+            "release version differs from the committed version")
     return version
 
 

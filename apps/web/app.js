@@ -1,0 +1,767 @@
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, validateEventPage, receiptMatches, projectEvents, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal } from './domain.js';
+import { markdown } from './markdown.js';
+import { translator } from './i18n.js';
+
+function exAgentApp() {
+  const app = document.querySelector('#app');
+  const modal = document.querySelector('#modal');
+  const toastNode = document.querySelector('#toast');
+  const icons = {
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    search:'<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
+    chat:'<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H7l-4 2v-6a8.5 8.5 0 1 1 18-4.5Z"/><path d="M7.5 10h9M7.5 14h6"/>',
+    menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+    close:'<path d="m6 6 12 12M6 18 18 6"/>',
+    settings:'<path d="m10 3-.7 2.1-2 .9-2.1-.5-1.5 2.6L5.3 10v2L3.7 14l1.5 2.6 2.1-.5 2 .9.7 2.1h3l.7-2.1 2-.9 2.1.5 1.5-2.6-1.6-2v-2l1.6-1.9-1.5-2.6-2.1.5-2-.9L13 3z"/><circle cx="11.5" cy="11" r="3"/>',
+    arrow:'<path d="M12 19V5m-6 6 6-6 6 6"/>',
+    down:'<path d="M12 5v14m-6-6 6 6 6-6"/>',
+    chevron:'<path d="m9 5 7 7-7 7"/>',
+    chevronDown:'<path d="m6 9 6 6 6-6"/>',
+    panel:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>',
+    code:'<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 20"/>',
+    file:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h6"/>',
+    spark:'<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>',
+    lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+    globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/>',
+    shield:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/><path d="m8 12 3 3 5-6"/>',
+    tool:'<path d="M14 5a5 5 0 0 0-6 6L3 16a3 3 0 0 0 4 4l5-5a5 5 0 0 0 6-6l-3 3-3-3z"/>',
+    stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    activity:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    check:'<path d="m5 12 4 4L19 6"/>',
+    box:'<path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7 5.8l10 5.5"/>',
+    more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
+    moon:'<path d="M20.5 13.5A9 9 0 0 1 10.5 3a9 9 0 1 0 10 10.5Z"/>',
+    monitor:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    warning:'<path d="M10.2 4.8 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.8 4.8a2 2 0 0 0-3.6 0Z"/><path d="M12 9v5M12 17v.1"/>',
+    refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/>',
+    folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    logout:'<path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4M14 8l5 4-5 4M8 12h11"/>',
+    copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+    download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+    archive:'<path d="M4 8h16v12H4zM3 4h18v4H3zM9 12h6"/>',
+    edit:'<path d="m16 3 5 5-12 12H4v-5zM13 6l5 5"/>'
+  };
+  const icon = (name, extra = '') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.chat}</svg>`;
+  const readStorage = (kind,key,fallback) => { try { return JSON.parse(window[kind].getItem(key)) ?? fallback; } catch { return fallback; } };
+  const writeStorage = (kind,key,value) => { try { window[kind].setItem(key,JSON.stringify(value)); } catch {} };
+  const preferences = readStorage('localStorage','ex-agent:preferences',{});
+  let language = ['zh','en'].includes(preferences.language) ? preferences.language : (navigator.language.toLowerCase().startsWith('zh')?'zh':'en');
+  let theme = ['system','light','dark'].includes(preferences.theme) ? preferences.theme : 'system';
+  let t = translator(language);
+  const initial = parseRoute(location.hash);
+  const state = {
+    authenticated:false,csrf:null,version:'',catalog:null,entries:[],pageCursor:null,hasMore:false,loadedPages:0,
+    selectedId:initial.session,view:null,events:[],cursor:0,eventError:false,historyLimited:false,cards:[],
+    tab:initial.view,inspector:window.innerWidth>1250,inspectorTab:'details',query:'',filter:'all',authEpoch:0,selectionEpoch:0,
+    busy:false,syncing:false,listLoading:false,connection:'checking',lastListRefresh:0,loadError:null,
+    drafts:readStorage('sessionStorage','ex-agent:drafts',{}),submissions:readStorage('sessionStorage','ex-agent:submissions',{}),
+    uncertainActions:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,
+  };
+  state.drafts=recordObject(state.drafts);
+  state.submissions=recordObject(state.submissions);
+  for (const [id,item] of Object.entries(state.submissions)) {
+    if (!safeId(id) || !item || !safeId(item.requestId) || item.sessionId!==id || typeof item.prompt!=='string' || utf8Length(item.prompt)>4194304) delete state.submissions[id];
+  }
+  const isMobile = () => window.innerWidth<=760;
+  const $ = selector => document.querySelector(selector);
+  const label = name => h(t(name));
+  const button = (action,name,options={}) => `<button type="button" class="button ${options.className??''}" data-action="${action}" ${options.disabled?'disabled':''} ${options.testId?`data-testid="${options.testId}"`:''}>${options.icon?icon(options.icon):''}${label(name)}</button>`;
+  const iconButton = (action,name,iconName,extra='') => `<button type="button" class="icon-button" data-action="${action}" aria-label="${label(name)}" title="${label(name)}" ${extra}>${icon(iconName)}</button>`;
+  const pill = status => `<span class="pill state-${SESSION_STATES.has(status)||status==='connected'?status:'idle'}"><span class="status-dot"></span>${h(t(status))}</span>`;
+  const entry = () => state.entries.find(item=>item.config.id===state.selectedId);
+  const currentDraft = () => typeof state.drafts[state.selectedId??'@new']==='string' ? state.drafts[state.selectedId??'@new'] : '';
+  const currentSubmission = () => state.submissions[state.selectedId]??null;
+  const setHtml = (node,html) => { if (node && node.dataset.rendered!==html) { node.innerHTML=html;node.dataset.rendered=html; } };
+  const applyTheme = () => {
+    const effective=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;
+    document.documentElement.dataset.theme=effective;
+    document.documentElement.lang=language==='zh'?'zh-CN':'en';
+    $('meta[name="theme-color"]').content=effective==='dark'?'#11131b':'#f7f8fb';
+    writeStorage('localStorage','ex-agent:preferences',{language,theme});
+  };
+  applyTheme();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+  function notify(message) {
+    clearTimeout(state.toastTimer);toastNode.textContent=message;toastNode.hidden=false;
+    state.toastTimer=setTimeout(()=>{toastNode.hidden=true;},4500);
+  }
+  function saveDraft() {
+    const input=$('#prompt');
+    if(input)state.drafts[state.selectedId??'@new']=input.value;
+    writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+  }
+  function rememberSubmissions() { writeStorage('sessionStorage','ex-agent:submissions',state.submissions); }
+  function failureText(error) {
+    if(error?.code==='unauthorized')return t('authenticationRequired');
+    if(error?.code==='transport_unknown')return t('networkError');
+    if(error?.code==='invalid_response')return t('invalidResponse');
+    return error?.message||t('networkError');
+  }
+  class RequestError extends Error {
+    constructor(code,message,status=0){super(message);this.code=code;this.status=status;}
+  }
+  async function request(path,{method='GET',body,auth=true,timeout=30000}={}) {
+    const epoch=state.authEpoch;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),timeout);
+    const headers={'Accept':'application/json'};
+    if(body!==undefined)headers['Content-Type']='application/json';
+    if(method==='POST'&&path!=='/api/auth'&&state.csrf)headers['X-EX-Agent-CSRF']=state.csrf;
+    try {
+      let response;
+      try { response=await fetch(path,{method,body:body===undefined?undefined:JSON.stringify(body),headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal}); }
+      catch { throw new RequestError('transport_unknown',t('networkError')); }
+      const reader=response.body?.getReader();
+      if(!reader)throw new RequestError('invalid_response',t('invalidResponse'),response.status);
+      const chunks=[];let size=0;
+      while(true){let item;try{item=await reader.read();}catch{throw new RequestError('transport_unknown',t('networkError'));}
+        if(item.done)break;size+=item.value.byteLength;
+        if(size>8388608){controller.abort();throw new RequestError('invalid_response',t('invalidResponse'),response.status);}
+        chunks.push(item.value);
+      }
+      const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+      let value;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new RequestError('invalid_response',t('invalidResponse'),response.status);}
+      if(epoch!==state.authEpoch)throw new RequestError('stale_context','stale_context');
+      if(!response.ok){
+        if(!value||typeof value.code!=='string'||typeof value.message!=='string')throw new RequestError('invalid_response',t('invalidResponse'),response.status);
+        if(response.status===401&&auth&&state.authenticated)requireAuthentication();
+        throw new RequestError(value?.code??'service_error',value?.message??t('networkError'),response.status);
+      }
+      return value;
+    } finally { clearTimeout(timer); }
+  }
+  function requireAuthentication() {
+    saveDraft();state.authenticated=false;state.csrf=null;state.authEpoch++;state.selectionEpoch++;state.syncing=false;state.busy=false;
+    closeModal(false);renderLogin(t('authenticationRequired'));
+  }
+  function renderLogin(message='') {
+    app.innerHTML=`<main class="login-page">
+      <section class="login-story">
+        <div class="wordmark"><img src="/icon.svg" alt=""><span>EX Agent</span><span class="product-sub">WORKSPACE</span></div>
+        <div class="login-hero"><img class="hero-symbol" src="/icon.svg" alt=""><h1>${label('tagline')}</h1><p>${label('welcomeBody')}</p></div>
+        <div class="login-points"><span>${icon('chat')}${label('conversation')}</span><span>${icon('shield')}${label('review')}</span><span>${icon('activity')}${label('activity')}</span></div>
+        <div class="login-footer"><span>EX Agent</span><span>${h(state.version)}</span><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer">GitHub</a></div>
+      </section>
+      <section class="login-form-side"><div class="login-options">${iconButton('toggle-language','language','globe')}${iconButton('toggle-theme','appearance',theme==='dark'?'moon':'sun')}</div>
+        <form id="login-form" class="login-card"><h2>${label('connectTitle')}</h2><p>${label('connectBody')}</p>
+          <div class="login-source">${icon('globe')}<span>${h(location.origin)}</span></div>
+          <div class="field"><label for="access-token">${label('accessToken')}</label><input id="access-token" data-testid="access-token" name="access-token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required minlength="32" maxlength="4096" placeholder="${label('accessPlaceholder')}"></div>
+          <div id="login-error" class="form-error" role="alert" ${message?'':'hidden'}>${h(message)}</div>
+          <button type="submit" class="button primary wide" data-testid="connect-workspace">${icon('arrow')}${label('connect')}</button>
+          <div class="private-note">${icon('lock')}<span>${label('privateAccess')}</span></div>
+        </form>
+      </section></main>`;
+    $('#login-form').addEventListener('submit',async event=>{
+      event.preventDefault();const input=$('#access-token');const token=input.value;const submit=$('[data-testid="connect-workspace"]');const error=$('#login-error');
+      submit.disabled=true;error.hidden=true;
+      try{
+        const result=await request('/api/auth',{method:'POST',body:{token},auth:false});
+        input.value='';
+        acceptBootstrap(result);
+        if(!state.authenticated)throw new RequestError('unauthorized',t('invalidAuth'),401);
+        await enterWorkspace();
+      }catch(e){if(e.code!=='stale_context'){error.textContent=e.status===401?t('invalidAuth'):failureText(e);error.hidden=false;input.focus();}}
+      finally{if(submit.isConnected)submit.disabled=false;}
+    });
+  }
+  function acceptBootstrap(value) {
+    if(!value||value.product!=='EX Agent'||value.api_version!==1||typeof value.authenticated!=='boolean'||(value.authenticated&&typeof value.csrf_token!=='string'))throw new RequestError('invalid_response',t('invalidResponse'));
+    state.version=String(value.version??'');state.authenticated=value.authenticated;state.csrf=value.authenticated?value.csrf_token:null;
+  }
+  async function bootstrap() {
+    try{
+      const data=await request('/api/bootstrap',{auth:false});acceptBootstrap(data);
+      if(state.authenticated)await enterWorkspace();else renderLogin();
+    }catch(error){renderLogin(failureText(error));}
+  }
+  function renderShell() {
+    saveDraft();
+    app.innerHTML=`<div class="shell">
+      <button class="navigation-backdrop" data-action="close-navigation" aria-label="${label('hideNavigation')}"></button>
+      <aside class="sidebar" aria-label="${label('sessions')}">
+        <div class="sidebar-top"><div class="wordmark"><img src="/icon.svg" alt=""><span>EX Agent</span></div>
+          <div class="sidebar-actions">${button('new-session','newTask',{className:'primary',icon:'plus',testId:'new-session-sidebar'})}${iconButton('command','searchSessions','search')}</div>
+        </div>
+        <div class="session-search">${icon('search')}<input id="session-search" type="search" placeholder="${label('searchSessions')}" aria-label="${label('searchSessions')}" autocomplete="off" value="${h(state.query)}"></div>
+        <div class="session-heading"><strong>${label('sessions')}</strong><span id="session-count"></span></div>
+        <div id="session-filters" class="session-filters"></div>
+        <div id="session-list" data-testid="session-list" class="sessions-list" aria-live="off"></div>
+        <div class="sidebar-bottom"><button type="button" class="button subtle" data-action="settings"><span class="button-label">${icon('settings')}${label('settings')}</span><span class="version">${h(state.version)}</span></button></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          ${iconButton('open-navigation','openSessions','menu','data-layout="mobile-only" data-testid="open-navigation"')}
+          <img src="/icon.svg" class="mobile-brand" alt="">
+          <div class="topbar-title"><strong id="session-name">EX Agent</strong><small id="session-context">${label('tagline')}</small></div>
+          <div class="topbar-tools"><button type="button" id="connection-badge" class="connection-badge" data-action="refresh" aria-label="${label('refreshState')}"></button><span id="task-pill"></span><span class="topbar-separator"></span>
+            ${iconButton('new-session','newSession','plus','data-testid="new-session"')}
+            ${iconButton('toggle-inspector','showInspector','panel','data-testid="toggle-inspector"')}
+            ${iconButton('session-options','sessionOptions','more','data-testid="session-options"')}
+            ${iconButton('settings','settings','settings','data-testid="settings"')}
+          </div>
+        </header>
+        <div id="workspace" class="workspace">
+          <section class="chat-column">
+            <div id="conversation" class="conversation-scroll" tabindex="-1" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}${label('jumpLatest')}</button>
+            <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
+              <form id="composer-form" class="composer">
+                <textarea id="prompt" data-testid="prompt" rows="2" spellcheck="true" placeholder="${label('promptPlaceholder')}" aria-label="${label('promptPlaceholder')}"></textarea>
+                <div class="composer-bottom"><button type="button" class="model-control" data-action="new-session" title="${label('fixedBinding')}" id="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><span class="spacer"></span><div id="run-control"></div></div>
+              </form>
+              <div id="composer-footer" class="composer-footer"><span class="draft-label">${label('draftSaved')}</span><span class="shortcut-label">${label('sendShortcut')} · ${label('inputHint')}</span></div>
+              <div id="demo-note" class="demo-note" hidden></div>
+            </div></div>
+          </section>
+          <aside id="inspector" class="inspector" aria-label="${label('details')}">
+            <div class="inspector-header"><strong>${label('details')}</strong>${iconButton('toggle-inspector','hideInspector','close','data-layout="desktop-only"')}</div>
+            <div id="inspector-tabs" class="inspector-tabs"></div><div id="inspector-content" class="inspector-content"></div>
+          </aside>
+        </div>
+      </main>
+      <nav class="mobile-navigation" aria-label="${label('showNavigation')}">
+        ${[['sessions','chat'],['conversation','spark'],['activity','activity'],['results','box']].map(([name,iconName])=>`<button type="button" data-action="mobile-tab" data-tab="${name}" data-testid="mobile-${name}">${icon(iconName)}<span>${label(name)}</span></button>`).join('')}
+      </nav>
+    </div>`;
+    // Duplicate class attributes are avoided by applying layout classes after rendering.
+    $('[data-action="open-navigation"]').classList.add('mobile-only');
+    $('#inspector [data-action="toggle-inspector"]').classList.add('desktop-only');
+    $('#prompt').value=currentDraft();
+    $('#prompt').addEventListener('input',()=>{saveDraft();resizeComposer();updateSendAvailability();});
+    $('#prompt').addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&!event.isComposing){event.preventDefault();submitTask();}});
+    $('#composer-form').addEventListener('submit',event=>{event.preventDefault();submitTask();});
+    $('#session-search').addEventListener('input',event=>{state.query=event.target.value;renderSessions();});
+    $('#conversation').addEventListener('scroll',()=>{const box=$('#conversation');$('#jump-latest').hidden=box.scrollHeight-box.scrollTop-box.clientHeight<100;});
+    renderSessions();renderHeader();renderConversation(true);renderComposer();renderInspector();renderLayout();resizeComposer();
+  }
+  async function enterWorkspace() {
+    state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.syncing=false;state.busy=false;
+    renderShell();
+    const epoch=state.authEpoch;
+    try{
+      const catalog=await request('/api/v1/catalog');
+      if(epoch!==state.authEpoch)return;
+      if(!catalog||!Array.isArray(catalog.connections)||!Array.isArray(catalog.profiles)||!Array.isArray(catalog.workspaces)||!Array.isArray(catalog.workers)||!Number.isSafeInteger(catalog.max_prompt_bytes))throw new RequestError('invalid_response',t('invalidResponse'));
+      state.catalog=catalog;
+      await reloadSessions();
+      if(epoch!==state.authEpoch)return;
+      state.connection='connected';
+      if(state.selectedId){const desiredTab=parseRoute(location.hash).view;await selectSession(state.selectedId,false);state.tab=desiredTab;renderLayout();renderInspector();}else renderConversation(true);
+      renderHeader();renderComposer();
+    }catch(error){if(error.code!=='stale_context'&&state.authenticated){state.connection='disconnected';state.loadError=failureText(error);renderConversation(true);renderHeader();notify(failureText(error));}}
+  }
+  function validateEntries(page) {
+    if(!page||!Array.isArray(page.sessions)||typeof page.has_more!=='boolean'||(page.next_cursor!==null&&!safeId(page.next_cursor)))throw new RequestError('invalid_response',t('invalidResponse'));
+    const seen=new Set();
+    for(const item of page.sessions){if(!safeId(item?.config?.id)||item.view?.id!==item.config.id||!SESSION_STATES.has(item.view.state)||seen.has(item.config.id))throw new RequestError('invalid_response',t('invalidResponse'));seen.add(item.config.id);}
+    return page;
+  }
+  async function reloadSessions(more=false) {
+  if(state.listLoading||!state.authenticated||(more&&!state.hasMore))return;
+  state.listLoading=true;const epoch=state.authEpoch;renderSessions();
+  try{
+    const wanted=more?1:Math.max(1,state.loadedPages);
+    let cursor=more?state.pageCursor:null,loaded=0,last=null;
+    const map=new Map(state.entries.map(item=>[item.config.id,item]));
+    for(let index=0;index<wanted;index++){
+      const path='/api/v1/sessions?limit=50'+(cursor?'&after='+encodeURIComponent(cursor):'');
+      const page=validateEntries(await request(path));
+      if(epoch!==state.authEpoch)return;
+      if(page.has_more&&(!page.next_cursor||page.next_cursor===cursor))throw new RequestError('invalid_response',t('invalidResponse'));
+      for(const item of page.sessions)map.set(item.config.id,item);
+      loaded++;last=page;cursor=page.next_cursor;
+      if(!page.has_more)break;
+    }
+    state.entries=[...map.values()];
+    state.loadedPages=more?state.loadedPages+loaded:loaded;
+    state.pageCursor=last?.next_cursor??null;state.hasMore=last?.has_more??false;
+    state.lastListRefresh=Date.now();state.connection='connected';renderSessions();renderHeader();
+  }finally{if(epoch===state.authEpoch){state.listLoading=false;renderSessions();}}
+}
+  function renderSessions() {
+    if(!$('#session-list'))return;
+    $('#session-count').textContent=t('loadedCount',{count:state.entries.length});
+    setHtml($('#session-filters'),['all','active','attention','archived'].map(name=>`<button type="button" class="filter ${state.filter===name?'active':''}" data-action="filter" data-filter="${name}" aria-pressed="${state.filter===name}">${label(name)}</button>`).join(''));
+    const entries=filterSessions(state.entries,state.query,state.filter);
+    const list=entries.map(item=>{
+      const id=item.config.id;
+      return `<button type="button" class="session-item ${id===state.selectedId?'active':''}" data-action="select-session" data-session="${h(id)}" data-testid="session-item" aria-current="${id===state.selectedId?'page':'false'}" title="${h(sessionTitle(item,t('newSession')))}">
+        <span class="session-title">${icon('chat')}<span>${h(sessionTitle(item,t('newSession')))}</span></span>
+        <span class="session-meta"><span class="connection-name">${h(item.config.connection)}</span>${pill(item.view.state)}</span>
+      </button>`;
+    }).join('');
+    const empty=`<div class="sidebar-empty"><strong>${label(state.query?'searchEmpty':'emptySessions')}</strong><p>${label(state.query?'searchHint':'emptySessionsBody')}</p></div>`;
+    const more=state.hasMore?`<button class="button subtle wide" type="button" data-action="load-more" ${state.listLoading?'disabled':''}>${label(state.listLoading?'loading':'loadMore')}</button>`:'';
+    setHtml($('#session-list'),(list||empty)+more);
+  }
+  function renderHeader() {
+    if(!$('#session-name'))return;
+    const current=entry(),config=current?.config;
+    $('#session-name').textContent=state.selectedId?sessionTitle(current,state.selectedId):'EX Agent';
+    $('#session-context').textContent=config?[t(config.profile),config.workspace||config.worker||t('noWorkspace')].join(' · '):t('tagline');
+    setHtml($('#task-pill'),state.view?pill(state.view.state):'');
+    const badge=$('#connection-badge');badge.className='connection-badge '+(state.connection==='connected'?'good':'bad');
+    badge.title=t('connectionState')+': '+t(state.connection);
+    badge.innerHTML=`<span class="status-dot"></span><span>${label(state.connection)}</span>`;
+    $('[data-testid="session-options"]').disabled=!state.selectedId;
+    for(const control of document.querySelectorAll('[data-action="new-session"]'))control.disabled=!state.catalog;
+  }
+  function renderLayout() {
+    const workspace=$('#workspace'),inspector=$('#inspector');
+    if(!workspace)return;
+    const detail=isMobile()&&['activity','results'].includes(state.tab);
+    workspace.classList.toggle('inspector-open',!isMobile()&&state.inspector);
+    workspace.classList.toggle('mobile-detail',detail);
+    inspector.hidden=!(detail||(!isMobile()&&state.inspector));
+    for(const item of document.querySelectorAll('.mobile-navigation [data-tab]'))item.classList.toggle('active',item.dataset.tab===state.tab);
+    $('[data-testid="toggle-inspector"]').setAttribute('aria-expanded',String(!inspector.hidden));
+    if(detail)state.inspectorTab=state.tab;
+  }
+  function setRoute(id,tab=state.tab,replace=false) {
+    const params=new URLSearchParams();if(id)params.set('session',id);if(tab!=='conversation')params.set('view',tab);
+    const hash=params.toString();history[replace?'replaceState':'pushState'](null,'',location.pathname+location.search+(hash?'#'+hash:''));
+  }
+  async function selectSession(id,navigate=true) {
+    if(!safeId(id))return;
+    saveDraft();state.selectionEpoch++;state.selectedId=id;state.view=entry()?.view??null;state.events=[];state.cursor=0;state.eventError=false;state.historyLimited=false;state.loadError=null;state.syncing=false;state.tab='conversation';
+    closeModal(false);$('.shell')?.classList.remove('navigation-open');
+    if(navigate)setRoute(id,'conversation');
+    if($('#prompt'))$('#prompt').value=currentDraft();
+    renderHeader();renderComposer();renderConversation(true);renderInspector();renderLayout();renderSessions();resizeComposer();
+    await syncSession(true);
+  }
+  function validateView(view,id) {
+    if(!view||view.id!==id||!SESSION_STATES.has(view.state)||typeof view.cleanup_confirmed!=='boolean')throw new RequestError('invalid_response',t('invalidResponse'));
+    return view;
+  }
+  async function syncSession(manual=false) {
+    if(!state.authenticated||!state.selectedId||state.syncing)return;
+    const id=state.selectedId,epoch=state.selectionEpoch,auth=state.authEpoch;state.syncing=true;
+    try{
+      const [view,page]=await Promise.all([
+        request('/api/v1/sessions/'+id),
+        state.eventError?Promise.resolve(null):request('/api/v1/sessions/'+id+'/events?after='+state.cursor+'&limit=500')
+      ]);
+      if(epoch!==state.selectionEpoch||auth!==state.authEpoch)return;
+      state.view=validateView(view,id);const current=entry();if(current)current.view=view;
+      state.connection='connected';state.loadError=null;
+      let more=false;
+      if(page){
+        try{
+          const next=validateEventPage(page,id,state.cursor);more=page.has_more;
+          state.events.push(...page.events);state.cursor=next;
+          if(state.events.length>12000){state.events.splice(0,state.events.length-12000);state.historyLimited=true;}
+        }catch{state.eventError=true;notify(t('eventGap'));}
+      }
+      const control=state.uncertainActions.get(id);
+      if(control&&view.request_id===control.requestId&&((control.action==='cancel'&&view.cleanup_confirmed&&!['running','waiting_approval','unknown'].includes(view.state))||((control.action==='approve'||control.action==='deny')&&view.pending?.fingerprint!==control.fingerprint)||control.action==='resume'&&view.state!=='unknown'))state.uncertainActions.delete(id);
+      renderHeader();renderSessions();renderConversation(false);renderComposer();renderInspector();
+      if(more&&!state.eventError){state.syncing=false;setTimeout(()=>{if(epoch===state.selectionEpoch&&auth===state.authEpoch)syncSession();},20);}
+    }catch(error){
+      if(epoch!==state.selectionEpoch||auth!==state.authEpoch||error.code==='stale_context')return;
+      state.connection='disconnected';state.loadError=failureText(error);renderHeader();
+      if(!state.events.length)renderConversation(true);
+      if(manual)notify(failureText(error));
+    }finally{if(epoch===state.selectionEpoch&&auth===state.authEpoch)state.syncing=false;}
+  }
+  function welcomeHtml() {
+    return `<div class="welcome"><img class="welcome-emblem" src="/icon.svg" alt=""><div class="welcome-kicker">EX AGENT WORKSPACE</div><h1>${label('welcomeTitle')}</h1><p>${label('welcomeBody')}</p>
+      <div class="suggestions">${[['code','code'],['office','file'],['ask','spark']].map(([kind,iconName])=>`<button type="button" class="suggestion" data-action="suggestion" data-kind="${kind}">${icon(iconName)}<strong>${label(kind+'Suggestion')}</strong><span>${label(kind+'SuggestionBody')}</span></button>`).join('')}</div>
+    </div>`;
+  }
+  function toolHtml(card) {
+    const output=card.output!==undefined?`<div class="tool-output"><h4>${label('viewOriginal')}</h4><pre tabindex="0">${h(formatJson(card.output))}</pre></div>`:'';
+    const args=card.arguments?`<div class="tool-output"><h4>${label('arguments')}</h4><pre tabindex="0">${h(card.arguments)}</pre></div>`:'';
+    const status=card.status??'planned';
+    return `<details class="tool-card" data-tool-id="${h(String(card.runId)+':'+card.callId)}"><summary>${icon('tool')}<strong>${h(card.name??t('tool'))}</strong><span class="pill state-${status==='error'?'error':status}">${h(t(status))}</span>${icon('chevron','class="chevron"')}</summary>${args}${output}</details>`;
+  }
+  function renderConversation(force=false) {
+    const box=$('#conversation'),target=$('#transcript');if(!box||!target)return;
+    const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<110;
+    const scrollTop=box.scrollTop;const openTools=[...target.querySelectorAll('details[open]')].map(item=>item.dataset.toolId);
+    let content='';
+    if(state.loadError&&!state.events.length)content=`<div class="notice danger">${icon('warning')}<div><strong>${h(state.loadError)}</strong>${button('refresh','retryConnection',{icon:'refresh'})}</div></div>`;
+    if(!state.selectedId)content+=welcomeHtml();
+    else {
+      state.cards=projectEvents(state.events);
+      if(state.historyLimited)content+=`<div class="event-truncated">${h(t('eventsLimited',{count:state.events.length}))}</div>`;
+      if(state.eventError)content+=`<div class="notice danger">${icon('warning')}<div><strong>${label('syncPaused')}</strong><p>${label('eventGap')}</p>${button('reload-history','reloadHistory')}<p>${label('noHistoryReplay')}</p></div></div>`;
+      if(!state.cards.length&&!state.loadError)content+=`<div class="empty-conversation"><img src="/icon.svg" alt=""><h2>${label('noMessages')}</h2><p>${label('noMessagesBody')}</p></div>`;
+      content+=state.cards.map((card,index)=>{
+        if(card.kind==='tool')return toolHtml(card);
+        if(card.kind==='notice')return `<div class="notice danger">${icon('warning')}<div>${h(card.text)}</div></div>`;
+        const user=card.kind==='user';
+        return `<article class="message ${card.kind}" data-message-sequence="${card.sequence}"><div class="message-head"><span class="avatar">${user?(language==='zh'?'你':'Y'):'<img src="/icon.svg" alt="">'}</span><strong>${label(user?'you':'assistant')}</strong><button type="button" class="text-button" data-action="copy-message" data-index="${index}" aria-label="${label('copy')}">${label('copy')}</button></div><div class="message-body">${user?h(card.text):markdown(card.text,t('copyCode'))}</div></article>`;
+      }).join('');
+      if(state.view?.state==='running')content+=`<div class="thinking" role="status"><span class="thinking-dots"><span></span><span></span><span></span></span>${label('thinking')}</div>`;
+    }
+    if(force||target.dataset.rendered!==content){
+      setHtml(target,content);
+      for(const item of target.querySelectorAll('details'))if(openTools.includes(item.dataset.toolId))item.open=true;
+      if(force||nearBottom){box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;}else{box.scrollTop=scrollTop;$('#jump-latest').hidden=false;}
+    }
+  }
+  function renderComposer() {
+    if(!$('#prompt'))return;
+    const current=entry(),config=current?.config,selected=Boolean(state.selectedId);
+    const connection=state.catalog?.connections.find(c=>c.id===config?.connection);
+    const model=connection?.model||config?.connection||t('chooseModel');
+    setHtml($('#model-control'),`${icon('spark')}<span>${h(model)}</span>${config?.profile?`<span class="pill">${h(t(config.profile))}</span>`:''}${icon('chevronDown')}`);
+    $('#model-control').disabled=!state.catalog;
+    const input=$('#prompt');input.placeholder=t(selected?'promptPlaceholder':'startPlaceholder');input.disabled=!selected||Boolean(currentSubmission())||state.busy;
+    const running=state.view?.state==='running';
+    setHtml($('#run-control'),running?button('stop','stop',{className:'danger send-button',icon:'stop',disabled:state.busy,testId:'stop-task'}):`<button type="submit" class="button primary send-button" data-testid="send-task" id="send-task">${label(state.busy?'sending':'send')}${icon('arrow')}</button>`);
+    let banners='';
+    const submission=currentSubmission();
+    if(submission)banners+=`<div class="notice warning" data-testid="uncertain-submission">${icon('warning')}<div><strong>${label('uncertainTitle')}</strong><p>${label('uncertainBody')}</p>${button('check-receipt','checkReceipt',{icon:'refresh',testId:'check-receipt',disabled:state.busy})}</div></div>`;
+    if(state.view?.pending)banners+=`<div class="approval-banner">${icon('shield')}<div><strong>${label('approvalTitle')}</strong><small>${h(state.view.pending.tool_name)}</small></div>${button('review','review',{testId:'review-action'})}</div>`;
+    if(state.uncertainActions.has(state.selectedId))banners+=`<div class="notice warning">${icon('warning')}<div><strong>${label('uncertainAction')}</strong>${button('refresh','refreshState',{icon:'refresh'})}</div></div>`;
+    if(state.view?.state==='unknown'&&!state.view?.pending)banners+=`<div class="notice warning">${icon('warning')}<div><strong>${label('unknown')}</strong><p>${label(state.view.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p>${button('resume','resume',{disabled:state.busy||Boolean(submission)})}</div></div>`;
+    setHtml($('#composer-banners'),banners);
+    const demo=$('#demo-note');demo.hidden=connection?.provider!=='mock';demo.textContent=t('demoNotice');
+    updateSendAvailability();
+  }
+  function updateSendAvailability() {
+    const send=$('#send-task'),input=$('#prompt');
+    if(!send||!input)return;
+    const ready=state.view&&['idle','completed','failed','cancelled'].includes(state.view.state)&&state.view.cleanup_confirmed;
+    const length=utf8Length(input.value);
+    send.disabled=!state.selectedId||!ready||state.busy||Boolean(currentSubmission())||state.uncertainActions.has(state.selectedId)||!input.value.trim()||length>(state.catalog?.max_prompt_bytes??0);
+    send.title=length>(state.catalog?.max_prompt_bytes??0)?t('promptTooLarge'):t('sendShortcut');
+  }
+  function resizeComposer(){const input=$('#prompt');if(!input)return;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,Math.min(isMobile()?window.innerHeight*.25:250,window.innerHeight*.3))+'px';}
+  function friendlyEvent(envelope) {
+    const e=envelope.event;
+    const names=language==='zh'?{run_started:'开始执行',user_message:'收到任务',model_requested:'请求模型',model_turn_received:'收到模型回复',run_resumed:'继续检查点',tool_started:'执行工具',tool_finished:'工具返回',tool_unknown:'工具结果待确认',run_finished:'执行结束',run_paused:'执行暂停',authorization_checked:'检查操作授权',context_prepared:'准备上下文',retry_waiting:'等待模型重试',model_failed:'模型请求失败'}:{run_started:'Run started',user_message:'Task received',model_requested:'Requesting model',model_turn_received:'Model response received',run_resumed:'Checkpoint resumed',tool_started:'Executing tool',tool_finished:'Tool result received',tool_unknown:'Tool outcome unknown',run_finished:'Run ended',run_paused:'Run paused',authorization_checked:'Action authorization checked',context_prepared:'Context prepared',retry_waiting:'Waiting to retry model',model_failed:'Model request failed'};
+    return names[e.kind]??eventLabel(e);
+  }
+  function renderInspector() {
+    const target=$('#inspector-content');if(!target)return;
+    setHtml($('#inspector-tabs'),['details','activity','results'].map(name=>`<button type="button" class="inspector-tab ${state.inspectorTab===name?'active':''}" data-action="inspector-tab" data-tab="${name}" aria-pressed="${state.inspectorTab===name}">${label(name)}</button>`).join(''));
+    const current=entry(),view=state.view;
+    if(!state.selectedId){setHtml(target,`<div class="empty-panel">${icon('panel')}${label('selectSession')}</div>`);return;}
+    if(state.inspectorTab==='activity'){
+      const events=state.events.filter(item=>item.event.kind!=='model').slice(-70).reverse();
+      setHtml(target,events.length?`<div class="kicker section-kicker">${h(t('eventCount',{count:state.cursor}))}</div><ol class="activity-list">${events.map(item=>`<li class="activity-item"><strong>${h(friendlyEvent(item))}</strong><span>#${item.sequence} · run ${item.run_id} · turn ${item.turn_id}</span>${item.event.name?`<span>${h(item.event.name)}</span>`:''}</li>`).join('')}</ol>`:`<div class="empty-panel">${icon('activity')}${label('noActivity')}</div>`);
+      return;
+    }
+    if(state.inspectorTab==='results'){
+      const results=state.cards.filter(c=>c.kind==='tool'&&c.output!==undefined);
+      setHtml(target,`<div class="result-output">${view?.report?.final_answer?`<div class="kicker section-kicker">${label('finalAnswer')}</div><div class="message-body">${markdown(view.report.final_answer,t('copyCode'))}</div>`:''}${results.length?`<div class="kicker result-kicker">${label('toolResults')}</div>${results.map(toolHtml).join('')}`:''}${!results.length&&!view?.report?.final_answer?`<div class="empty-panel">${icon('box')}${label('noResults')}</div>`:''}</div>`);
+      return;
+    }
+    const config=current?.config;
+    const report=view?.report;
+    const stats=report?.stats??{};
+    const statNumber=value=>Number.isSafeInteger(value)?new Intl.NumberFormat(language).format(value):t('usageUnknown');
+    const usageKnown=stats.unreported_attempts===0&&stats.incomplete_usage_attempts===0;
+    setHtml(target,`<div class="info-card"><h3>${label('taskState')}</h3>${view?pill(view.state):label('loading')}<p>${label(view?.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p></div>
+      <div class="info-card"><h3>${label('scopeDetails')}</h3><div class="info-label">${label('model')}</div><div class="info-value">${h(config?.connection??t('usageUnknown'))}</div><div class="info-label">${label('profile')}</div><div class="info-value">${h(config?t(config.profile):t('usageUnknown'))}</div><div class="info-label">${label('environment')}</div><div class="info-value mono">${h(config?.workspace||config?.worker||t('noWorkspace'))}</div></div>
+      <div class="info-card"><h3>${label('results')}</h3>${report?`<div class="info-row"><span>${label('time')}</span><span>${Number.isFinite(Number(report.elapsed_ms))?(Number(report.elapsed_ms)/1000).toFixed(1)+' s':label('usageUnknown')}</span></div><div class="info-row"><span>${label('requests')}</span><span>${h(statNumber(stats.attempts))}</span></div><div class="info-row"><span>${label('inputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_input_tokens:undefined))}</span></div><div class="info-row"><span>${label('outputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_output_tokens:undefined))}</span></div>`:`<p>${label('noReport')}</p>`}</div>
+      <div class="info-label">${label('sessionId')}</div><div class="info-value mono">${h(state.selectedId)}</div>${view?.request_id?`<div class="info-label">${label('requestId')}</div><div class="info-value mono">${h(view.request_id)}</div>`:''}`);
+  }
+  function showModal(kind,title,body,{subtitle='',footer='',focus,context=null}={}) {
+    if(modal.open)closeModal(false);
+    state.modalVersion++;
+    state.opener=document.activeElement;
+    state.modalContext=context;
+    modal.dataset.kind=kind;
+    modal.className='modal'+(kind==='command'?' command-modal':'');
+    modal.innerHTML=`<div class="modal-shell"><div class="modal-header"><div><h2 id="modal-title">${h(title)}</h2>${subtitle?`<p>${h(subtitle)}</p>`:''}</div>${iconButton('close-modal','close','close')}</div><div class="modal-body">${body}</div>${footer?`<div class="modal-footer">${footer}</div>`:''}</div>`;
+    modal.setAttribute('aria-labelledby','modal-title');modal.showModal();
+    const node=focus?modal.querySelector(focus):modal.querySelector('input,select,button');
+    node?.focus();
+  }
+  function closeModal(restore=true) {
+    if(!modal.open)return;
+    const active=document.activeElement;
+    const shouldRestore=restore&&(!active||active===document.body||modal.contains(active));
+    modal.close();state.modalVersion++;state.modalContext=null;
+    if(shouldRestore&&state.opener?.isConnected)state.opener.focus();
+    state.opener=null;
+  }
+  function createOptions(preferredProfile=null) {
+    const catalog=state.catalog;if(!catalog){notify(t('networkError'));return;}
+    if(!catalog.connections.length){notify(t('noAvailableModel'));return;}
+    const current=entry()?.config;
+    const chosenProfile=catalog.profiles.includes(preferredProfile)?preferredProfile:(current?.profile??catalog.profiles[0]);
+    const body=`<form id="new-session-form">
+      <div class="field"><label for="session-model">${label('model')}</label><select id="session-model" data-testid="session-model">${catalog.connections.map(c=>`<option value="${h(c.id)}" ${c.id===current?.connection?'selected':''}>${h(c.model)} · ${h(c.id)}${c.provider==='mock'?' · '+label('demoModel'):''}</option>`).join('')}</select></div>
+      <div class="field"><label for="session-profile">${label('profile')}</label><select id="session-profile" data-testid="session-profile">${catalog.profiles.map(profile=>`<option value="${h(profile)}" ${profile===chosenProfile?'selected':''}>${h(t(profile))}</option>`).join('')}</select></div>
+      <div class="field"><label for="session-environment">${label('environment')}</label><select id="session-environment" data-testid="session-environment"></select><small id="environment-help"></small></div>
+      <div id="create-error" class="form-error" role="alert" hidden></div>
+      <p class="small muted">${label('sessionBinding')}</p>
+    </form>`;
+    showModal('new-session',t('newSession'),body,{subtitle:t('newSessionHint'),footer:button('close-modal','cancel')+button('create-session','createSession',{className:'primary',testId:'create-session'}),focus:'#session-model',context:{id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch}});
+    const updateEnvironments=()=>{
+      const profile=$('#session-profile').value,select=$('#session-environment');
+      const previous=select.value;
+      const options=[];
+      if(profile==='basic')options.push({value:'none',text:t('noWorkspace')});
+      catalog.workspaces.forEach((path,index)=>options.push({value:'workspace:'+index,text:t('localWorkspace')+' · '+path}));
+      catalog.workers.forEach((worker,index)=>options.push({value:'worker:'+index,text:t('worker')+' · '+worker}));
+      select.innerHTML=options.map(item=>`<option value="${h(item.value)}">${h(item.text)}</option>`).join('');
+      if(options.some(item=>item.value===previous))select.value=previous;
+      $('#environment-help').textContent=options.length?t('hostConfiguration'):t('noAvailableEnvironment');
+      $('[data-testid="create-session"]').disabled=!options.length;
+    };
+    $('#session-profile').addEventListener('change',updateEnvironments);
+    $('#new-session-form').addEventListener('submit',event=>{event.preventDefault();createSession();});updateEnvironments();
+  }
+  async function createSession() {
+  const context=state.modalContext;
+  if(modal.dataset.kind!=='new-session'||!context||context.auth!==state.authEpoch||state.busy)return;
+  const connection=$('#session-model').value,profile=$('#session-profile').value,value=$('#session-environment').value;
+  const catalog=state.catalog;if(!catalog.connections.some(c=>c.id===connection)||!catalog.profiles.includes(profile))return;
+  let workspace=null,worker=null;
+  if(value.startsWith('workspace:'))workspace=catalog.workspaces[Number(value.split(':')[1])];
+  else if(value.startsWith('worker:'))worker=catalog.workers[Number(value.split(':')[1])];
+  else if(value!=='none'||profile!=='basic')return;
+  const id=context.id,config={id,workspace,profile,connection,worker};
+  const draft=typeof state.drafts['@new']==='string'?state.drafts['@new']:'';
+  const auth=state.authEpoch,selection=state.selectionEpoch;
+  const ownsModal=()=>modal.open&&state.modalContext===context&&modal.dataset.kind==='new-session';
+  state.busy=true;const submit=$('[data-testid="create-session"]');submit.disabled=true;
+  async function accepted(view){
+    if(auth!==state.authEpoch)return;
+    const existing=state.entries.find(item=>item.config.id===id);
+    if(existing)existing.view=view;
+    else state.entries.unshift({config,view,last_prompt:null,event_cursor:0,metadata:{title:null,archived:false,revision:0}});
+    if(draft)state.drafts[id]=draft;
+    delete state.drafts['@new'];writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+    state.busy=false;renderSessions();
+    if(ownsModal()&&selection===state.selectionEpoch){closeModal(false);await selectSession(id);$('#prompt')?.focus();}
+    notify(t('sessionCreated'));
+  }
+  try{
+    await accepted(validateView(await request('/api/v1/sessions',{method:'POST',body:config}),id));
+  }catch(error){
+    if(auth!==state.authEpoch||error.code==='stale_context')return;
+    if(error.code==='transport_unknown'||error.code==='invalid_response'||error.status>=500){
+      try{await accepted(validateView(await request('/api/v1/sessions/'+id),id));return;}catch{}
+    }
+    const errorNode=ownsModal()?modal.querySelector('#create-error'):null;
+    if(errorNode){errorNode.textContent=failureText(error);errorNode.hidden=false;}else notify(failureText(error));
+  }finally{if(auth===state.authEpoch){state.busy=false;if(submit.isConnected&&ownsModal())submit.disabled=false;renderComposer();}}
+}
+  async function submitTask() {
+    const input=$('#prompt');if(!input||state.busy||!state.selectedId)return;
+    if(currentSubmission()||state.uncertainActions.has(state.selectedId)){notify(t('noActionsWhileUncertain'));return;}
+    const prompt=input.value;
+    if(!prompt.trim()){notify(t('emptyPrompt'));return;}
+    if(utf8Length(prompt)>(state.catalog?.max_prompt_bytes??0)){notify(t('promptTooLarge'));return;}
+    if(!state.view||!['idle','completed','failed','cancelled'].includes(state.view.state)||!state.view.cleanup_confirmed)return;
+    const id=state.selectedId,requestId=newId('run'),epoch=state.selectionEpoch,auth=state.authEpoch;
+    const submission={sessionId:id,requestId,prompt};
+    state.submissions[id]=submission;rememberSubmissions();state.busy=true;saveDraft();renderComposer();
+    try{
+      const receipt=await request('/api/v1/sessions/'+id+'/runs',{method:'POST',body:{request_id:requestId,prompt}});
+      if(auth!==state.authEpoch)return;
+      if(receipt.session_id!==id||receipt.request_id!==requestId||typeof receipt.already_exists!=='boolean')throw new RequestError('invalid_response',t('invalidResponse'));
+      delete state.submissions[id];rememberSubmissions();state.drafts[id]='';writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+      const current=state.entries.find(item=>item.config.id===id);if(current)current.last_prompt=prompt;
+      if(epoch===state.selectionEpoch){input.value='';await syncSession(true);}
+    }catch(error){
+      if(error.code!=='stale_context'&&isPreAdmissionRefusal(error)&&state.submissions[id]===submission){delete state.submissions[id];rememberSubmissions();}
+      if(auth!==state.authEpoch||error.code==='stale_context')return;
+      notify(failureText(error));
+    }finally{if(auth===state.authEpoch){state.busy=false;if(epoch===state.selectionEpoch){renderComposer();resizeComposer();}renderSessions();}}
+  }
+  async function checkReceipt() {
+    const submission=currentSubmission();if(!submission||state.busy)return;
+    const epoch=state.selectionEpoch,auth=state.authEpoch;state.busy=true;renderComposer();
+    try{
+      const receipt=await request('/api/v1/sessions/'+submission.sessionId+'/requests/'+submission.requestId);
+      if(auth!==state.authEpoch)return;
+      if(!receiptMatches(receipt,submission)){notify(t('receiptMismatch'));return;}
+      delete state.submissions[submission.sessionId];rememberSubmissions();
+      state.drafts[submission.sessionId]='';writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+      if(epoch===state.selectionEpoch){$('#prompt').value='';notify(t('receiptFound'));await syncSession(true);}
+    }catch(error){if(auth===state.authEpoch&&error.code!=='stale_context')notify(error.status===404?t('receiptMissing'):failureText(error));}
+    finally{if(auth===state.authEpoch){state.busy=false;if(epoch===state.selectionEpoch)renderComposer();}}
+  }
+  function reviewAction() {
+    const pending=state.view?.pending;if(!pending||!state.view?.request_id)return;
+    const context={id:state.selectedId,requestId:state.view.request_id,fingerprint:pending.fingerprint,auth:state.authEpoch};
+    const body=`<div class="approval-detail"><div class="info-label">${label('tool')}</div><div class="info-value"><strong>${h(pending.tool_name)}</strong></div><div class="info-label">${label('environment')}</div><div class="info-value mono">${h(pending.environment_id)}</div>${pending.workspace?`<div class="info-label">${label('localWorkspace')}</div><div class="info-value mono">${h(pending.workspace)}</div>`:''}<div class="info-label">${label('fingerprint')}</div><div class="info-value mono">${h(pending.fingerprint)}</div></div><div class="field"><label>${label('arguments')}</label><pre tabindex="0" data-testid="approval-arguments">${h(formatJson(pending.arguments))}</pre></div><p class="small muted">${label('noPermissionEscalation')}</p><div id="action-error" role="alert" class="form-error" hidden></div>`;
+    showModal('approval',t('approvalTitle'),body,{subtitle:t('approvalBody'),footer:button('deny','deny',{className:'danger left',testId:'deny-action'})+button('close-modal','cancel')+button('approve','approve',{className:'primary',testId:'approve-action'}),context});
+  }
+  function confirmControl(action) {
+    if(!state.view?.request_id)return;
+    const context={id:state.selectedId,requestId:state.view.request_id,auth:state.authEpoch};
+    showModal(action,t(action==='cancel'?'stopTitle':'resumeTitle'),`<p class="small muted readable">${label(action==='cancel'?'cancelHelp':'resumeBody')}</p><div id="action-error" class="form-error" role="alert" hidden></div>`,{footer:button('close-modal','cancel')+button('execute-control',action==='cancel'?'confirmStop':'resumeAction',{className:action==='cancel'?'danger':'primary'}),context:{...context,action}});
+  }
+  async function executeAction(action) {
+  const context=state.modalContext;
+  if(!context||context.auth!==state.authEpoch||context.id!==state.selectedId||context.requestId!==state.view?.request_id){notify(t('staleSession'));closeModal();return;}
+  if(['approve','deny'].includes(action)&&state.view.pending?.fingerprint!==context.fingerprint){notify(t('approvalChanged'));closeModal();return;}
+  if(state.busy||currentSubmission()||state.uncertainActions.has(context.id)){notify(t('noActionsWhileUncertain'));return;}
+  const ownsModal=()=>modal.open&&state.modalContext===context;
+  state.busy=true;for(const b of modal.querySelectorAll('button'))b.disabled=true;
+  const body={request_id:context.requestId};if(context.fingerprint)body.fingerprint=context.fingerprint;
+  try{
+    const view=validateView(await request('/api/v1/sessions/'+context.id+'/'+action,{method:'POST',body}),context.id);
+    if(context.auth!==state.authEpoch)return;
+    const item=state.entries.find(item=>item.config.id===context.id);if(item)item.view=view;
+    if(state.selectedId===context.id)state.view=view;
+    if(ownsModal())closeModal(false);
+    if(state.selectedId===context.id)await syncSession(true);
+    renderSessions();
+  }catch(error){
+    if(context.auth!==state.authEpoch||error.code==='stale_context')return;
+    if(error.code==='transport_unknown'||error.code==='invalid_response'||error.status>=500)state.uncertainActions.set(context.id,{...context,action});
+    const errorNode=ownsModal()?modal.querySelector('#action-error'):null;
+    if(errorNode){errorNode.textContent=failureText(error);errorNode.hidden=false;}
+    if(state.uncertainActions.has(context.id)){
+      if(ownsModal())closeModal(false);
+      notify(t('uncertainAction'));if(state.selectedId===context.id)await syncSession();
+    }else if(!errorNode)notify(failureText(error));
+  }finally{
+    if(context.auth===state.authEpoch){
+      state.busy=false;
+      if(ownsModal())for(const b of modal.querySelectorAll('button'))b.disabled=false;
+      renderComposer();renderHeader();
+    }
+  }
+}
+  function settings() {
+    const body=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section>
+      <section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section>
+      <section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}</small></div></div>`).join('')}</div><p class="small muted readable">${label('hostConfiguration')}</p></section>
+      <section class="setting-section"><h3>${label('shortcuts')}</h3><div class="shortcut-row"><span>${label('searchSessions')}</span><kbd>⌘ / Ctrl K</kbd></div><div class="shortcut-row"><span>${label('send')}</span><kbd>⌘ / Ctrl Enter</kbd></div><div class="shortcut-row"><span>${label('close')}</span><kbd>Esc</kbd></div></section>
+      <section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="small muted readable">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
+    showModal('settings',t('settings'),body,{footer:button('confirm-logout','logout',{className:'danger left',icon:'logout'})+button('close-modal','close')});
+  }
+  function updatePreference(kind,value) {
+    if(kind==='language'&&!['zh','en'].includes(value)||kind==='theme'&&!['system','light','dark'].includes(value))return;
+    saveDraft();if(kind==='language'){language=value;t=translator(language);}else theme=value;
+    applyTheme();
+    const wasSettings=modal.open&&modal.dataset.kind==='settings';
+    if(state.authenticated){closeModal(false);renderShell();if(wasSettings)settings();}else renderLogin();
+  }
+  function commandPalette() {
+    if(!state.authenticated)return;
+    state.modalVersion++;state.opener=document.activeElement;state.modalContext=null;state.commandIndex=0;modal.dataset.kind='command';modal.className='modal command-modal';
+    modal.innerHTML=`<div class="modal-shell"><div class="command-search">${icon('search')}<input id="command-search" aria-label="${label('commandTitle')}" placeholder="${label('searchPlaceholder')}" autocomplete="off"><kbd>Esc</kbd></div><div id="command-list" class="command-list"></div><div class="command-footer"><span>${label('commandHint')}</span><span>${label('searchHint')}</span></div></div>`;
+    modal.setAttribute('aria-label',t('commandTitle'));modal.removeAttribute('aria-labelledby');if(!modal.open)modal.showModal();
+    const input=$('#command-search');
+    const update=()=>{const needle=input.value.toLocaleLowerCase().trim();state.commandMatches=state.entries.filter(item=>!needle||[sessionTitle(item,''),item.config.id,item.config.connection,item.config.workspace].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle));state.commandIndex=0;renderCommandResults();};
+    input.addEventListener('input',update);
+    input.addEventListener('keydown',event=>{
+      if(event.isComposing)return;
+      if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();state.commandIndex=Math.min(Math.max(state.commandIndex+(event.key==='ArrowDown'?1:-1),0),Math.max(0,state.commandMatches.length-1));renderCommandResults();$('#command-list .active')?.scrollIntoView({block:'nearest'});}
+      if(event.key==='Enter'){event.preventDefault();const found=state.commandMatches[state.commandIndex];if(found)selectSession(found.config.id);}
+    });
+    update();input.focus();
+  }
+  function renderCommandResults() {
+    setHtml($('#command-list'),state.commandMatches.length?state.commandMatches.map((item,index)=>`<button type="button" class="command-item ${index===state.commandIndex?'active':''}" data-action="select-session" data-session="${h(item.config.id)}">${icon('chat')}<div><strong>${h(sessionTitle(item,t('newSession')))}</strong><small>${h(item.config.connection)} · ${h(t(item.config.profile))}${item.metadata?.archived?' · '+label('archived'):''}</small></div>${pill(item.view.state)}</button>`).join(''):`<div class="empty-panel">${label('noMatchingSessions')}</div>`);
+  }
+  async function sessionOptions() {
+  if(!state.selectedId)return;
+  const id=state.selectedId,selection=state.selectionEpoch,modalVersion=state.modalVersion;
+  try{
+    const metadata=await request('/api/v1/sessions/'+id+'/metadata');
+    if(id!==state.selectedId||selection!==state.selectionEpoch||modalVersion!==state.modalVersion)return;
+    if(!Number.isSafeInteger(metadata.revision)||typeof metadata.archived!=='boolean'||(metadata.title!==null&&typeof metadata.title!=='string'))throw new RequestError('invalid_response',t('invalidResponse'));
+    const current=entry();if(current)current.metadata=metadata;
+    showModal('session-options',t('sessionOptions'),`<div class="field"><label for="conversation-name">${label('conversationName')}</label><input id="conversation-name" data-testid="conversation-name" maxlength="120" value="${h(metadata.title??'')}" placeholder="${h(sessionTitle(current,t('newSession')))}"></div><div id="metadata-error" class="form-error" role="alert" hidden></div><p class="small muted">${label('archiveHelp')}</p><div class="choice-group spaced">${button('export','exportConversation',{icon:'download'})}${button('archive',metadata.archived?'unarchive':'archive',{icon:'archive',testId:'archive-session'})}</div>`,{footer:button('close-modal','cancel')+button('rename','save',{className:'primary',testId:'rename-session'}),context:{id,metadata,auth:state.authEpoch},focus:'#conversation-name'});
+  }catch(error){if(error.code!=='stale_context'&&selection===state.selectionEpoch&&modalVersion===state.modalVersion)notify(failureText(error));}
+}
+  async function updateMetadata(archive) {
+  const context=state.modalContext;
+  if(!context||modal.dataset.kind!=='session-options'||context.id!==state.selectedId||context.auth!==state.authEpoch)return;
+  const ownsModal=()=>modal.open&&state.modalContext===context&&modal.dataset.kind==='session-options';
+  const title=$('#conversation-name').value.trim()||null;
+  const body={title,archived:archive?!context.metadata.archived:context.metadata.archived,expected_revision:context.metadata.revision};
+  for(const button of modal.querySelectorAll('button'))button.disabled=true;
+  try{
+    const metadata=await request('/api/v1/sessions/'+context.id+'/metadata',{method:'POST',body});
+    if(context.auth!==state.authEpoch)return;
+    if(metadata.title!==body.title||metadata.archived!==body.archived||metadata.revision!==body.expected_revision+1)throw new RequestError('invalid_response',t('invalidResponse'));
+    const current=state.entries.find(item=>item.config.id===context.id);if(current)current.metadata=metadata;
+    if(ownsModal())closeModal(false);renderSessions();renderHeader();
+  }catch(error){
+    if(context.auth!==state.authEpoch||error.code==='stale_context')return;
+    const message=error.status===409?t('metadataConflict'):failureText(error);
+    const node=ownsModal()?modal.querySelector('#metadata-error'):null;
+    if(node){node.textContent=message;node.hidden=false;}else notify(message);
+  }finally{if(ownsModal())for(const button of modal.querySelectorAll('button'))button.disabled=false;}
+}
+  async function clipboard(text) {
+    try{await navigator.clipboard.writeText(text);notify(t('copied'));}catch{notify(t('copyFailed'));}
+  }
+  function exportConversation() {
+    const title=sessionTitle(entry(),state.selectedId??'EX Agent');
+    const lines=['# '+title,'',t('conversationScope'),'',...(state.historyLimited?[t('eventsLimited',{count:state.events.length}),'']:[])];
+    for(const card of state.cards){
+      if(card.kind==='user'||card.kind==='assistant')lines.push('## '+t(card.kind==='user'?'you':'assistant'),'',card.text,'');
+      else if(card.kind==='tool')lines.push('### '+t('tool')+': '+card.name,'',formatJson(card.output??card.arguments??card.status),'');
+    }
+    const blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'});const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');link.href=url;link.download='ex-agent-conversation-'+(state.selectedId??'export')+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify(t('exported'));
+  }
+  async function logout() {
+    const auth=state.authEpoch;const button=modal.querySelector('[data-action="logout"]');if(button)button.disabled=true;
+    try{await request('/api/logout',{method:'POST',body:{}});if(auth!==state.authEpoch)return;saveDraft();state.authEpoch++;state.selectionEpoch++;state.authenticated=false;state.csrf=null;state.catalog=null;state.entries=[];state.events=[];state.view=null;state.busy=false;state.syncing=false;closeModal(false);renderLogin();}
+    catch(error){notify(failureText(error));if(button?.isConnected)button.disabled=false;}
+  }
+  async function refresh() {
+    if(!state.authenticated)return;
+    try{acceptBootstrap(await request('/api/bootstrap',{auth:false}));if(!state.authenticated){requireAuthentication();return;}if(!state.catalog){await enterWorkspace();return;}await reloadSessions();await syncSession(true);}catch(error){if(error.code!=='stale_context')notify(failureText(error));}
+  }
+  document.addEventListener('click',event=>{
+    const target=event.target.closest('[data-action]');if(!target||target.disabled)return;
+    const action=target.dataset.action;
+    const handlers={
+      'new-session':()=>createOptions(),'create-session':createSession,'select-session':()=>selectSession(target.dataset.session),
+      'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
+      'settings':settings,'command':commandPalette,'close-modal':()=>closeModal(),
+      'open-navigation':()=>{$('.shell')?.classList.add('navigation-open');$('#session-search')?.focus();},
+      'close-navigation':()=>$('.shell')?.classList.remove('navigation-open'),
+      'toggle-inspector':()=>{if(isMobile()){state.tab=state.tab==='activity'?'conversation':'activity';setRoute(state.selectedId,state.tab);}else state.inspector=!state.inspector;renderLayout();renderInspector();},
+      'inspector-tab':()=>{state.inspectorTab=target.dataset.tab;if(isMobile()&&['activity','results'].includes(state.inspectorTab)){state.tab=state.inspectorTab;setRoute(state.selectedId,state.tab);}renderInspector();renderLayout();},
+      'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){$('.shell')?.classList.add('navigation-open');return;}state.tab=tab;if(tab!=='conversation')state.inspectorTab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();},
+      'suggestion':()=>{const kind=target.dataset.kind;state.drafts[state.selectedId??'@new']=t(kind+'Prompt');if($('#prompt'))$('#prompt').value=currentDraft();saveDraft();resizeComposer();if(!state.selectedId)createOptions(kind==='code'?'coding':kind==='office'?'office':'basic');else $('#prompt').focus();},
+      'review':reviewAction,'approve':()=>executeAction('approve'),'deny':()=>executeAction('deny'),
+      'stop':()=>confirmControl('cancel'),'resume':()=>confirmControl('resume'),'execute-control':()=>executeAction(state.modalContext?.action),
+      'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
+      'copy-code':()=>clipboard(target.closest('.code-block').querySelector('pre code').textContent),
+      'copy-message':()=>{const card=state.cards[Number(target.dataset.index)];if(card)clipboard(card.text??'');},
+      'jump-latest':()=>{const box=$('#conversation');box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;},
+      'set-theme':()=>updatePreference('theme',target.dataset.theme),'set-language':()=>updatePreference('language',target.dataset.language),
+      'toggle-theme':()=>updatePreference('theme',document.documentElement.dataset.theme==='dark'?'light':'dark'),
+      'toggle-language':()=>updatePreference('language',language==='zh'?'en':'zh'),
+      'confirm-logout':()=>showModal('logout',t('logoutTitle'),`<p class="small muted readable">${label('logoutBody')}</p>`,{footer:button('close-modal','cancel')+button('logout','logout',{className:'danger'})}),
+      'logout':logout,'session-options':sessionOptions,'rename':()=>updateMetadata(false),'archive':()=>updateMetadata(true),'export':exportConversation
+    };
+    try{const result=handlers[action]?.();if(result?.catch)result.catch(error=>{if(error.code!=='stale_context')notify(failureText(error));});}catch(error){notify(failureText(error));}
+  });
+  document.addEventListener('keydown',event=>{
+    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&!event.isComposing&&state.authenticated){event.preventDefault();if(modal.open)closeModal();else commandPalette();}
+    if(event.key==='Escape'&&!modal.open)$('.shell')?.classList.remove('navigation-open');
+  });
+  modal.addEventListener('cancel',event=>{event.preventDefault();closeModal();});
+  modal.addEventListener('click',event=>{if(event.target===modal){const box=modal.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closeModal();}});
+  function onHistory(){
+    const route=parseRoute(location.hash);
+    if(route.session&&route.session!==state.selectedId){selectSession(route.session,false).then(()=>{const latest=parseRoute(location.hash);if(latest.session===state.selectedId){state.tab=latest.view;renderLayout();renderInspector();}});}
+    else if(!route.session&&state.selectedId){saveDraft();state.selectionEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.syncing=false;state.tab=route.view;if($('#prompt'))$('#prompt').value=currentDraft();renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();}
+    else{state.tab=route.view;renderLayout();renderInspector();}
+  }
+  window.addEventListener('hashchange',onHistory);window.addEventListener('popstate',onHistory);
+  window.addEventListener('resize',()=>{renderLayout();renderInspector();resizeComposer();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.authenticated)refresh();});
+  window.addEventListener('online',()=>{if(state.authenticated)refresh();});
+  window.addEventListener('beforeunload',saveDraft);
+  async function poll(){
+    if(state.authenticated&&!document.hidden){
+      await syncSession();
+      if(Date.now()-state.lastListRefresh>10000)try{await reloadSessions();}catch(error){if(error.code!=='stale_context'){state.connection='disconnected';renderHeader();}}
+    }
+    setTimeout(poll,state.view?.state==='running'?800:2000);
+  }
+  bootstrap();setTimeout(poll,2000);
+}
+exAgentApp();

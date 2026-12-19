@@ -12,14 +12,14 @@ import zipfile
 
 from release_support import (
     BINARIES, EVIDENCE_PATH, PACKAGE_FILES, TARGETS, ReleaseError, archive_name,
-    load_acceptance, require, sha256_file, source_fingerprint, verify_archive, version_at,
+    load_acceptance, require, require_release_identity, sha256_file, source_fingerprint, verify_archive,
 )
 
 
 def package_release(root: Path, target: str, binary_dir: Path, output: Path) -> Path:
     require(target in TARGETS, "unsupported package target")
-    version = version_at(root)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True, encoding="utf-8").strip()
+    version = require_release_identity(root, commit)
     fingerprint = source_fingerprint(root)
     require(fingerprint == source_fingerprint(root, commit), "package sources differ from the committed sources")
     evidence = load_acceptance(root, required="-rc." not in version)

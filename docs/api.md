@@ -137,3 +137,98 @@ CLI 使用 `--worker build`；API 宿主另把 `build` 放入 `allowed_workers`�
 ## 验证范围
 
 本批测试通过真实本机 HTTP 服务、SDK 客户端、SQLite 和 fixture model 验证 API 契约、身份校验、幂等 admission、单宿主锁、重启事件查询、取消和精确审批。真实厂商 API 的认证、模型能力与任务成功率仍须单独运行 live 验收，fixture 结果不冒充这些证据。
+
+
+## M31–M36：独立 EX Agent Web 与多端会话
+
+独立客户端直接使用本仓库的 `ex-agent-service`，无需 EX Pilot。原有 Bearer `/v1` 行为保持不变，
+包括拒绝浏览器 Origin。新增 Web facade 仅在宿主显式配置时启用；它与 CLI/SDK 使用同一个
+Engine、SQLite admission、原始事件与精确审批，不建立另一套 Agent Loop。
+
+### 安全的发现与回执读取
+
+以下新增端点同时用于 Bearer API 和已认证的浏览器 facade：
+
+| 方法与路径（Bearer） | 返回或请求 |
+|---|---|
+| `GET /v1/catalog` | `{product,version,connections:[{id,provider,model}],profiles,workspaces,workers,max_prompt_bytes}` |
+| `GET /v1/sessions?after=&limit=50` | `{sessions:[{config,view,last_prompt,event_cursor,metadata}],next_cursor,has_more}`；按会话 ID 排序，limit 为 1–100 |
+| `GET /v1/sessions/{id}/requests/{request_id}` | 已持久化 admission 的 `{session_id,request_id,prompt,admitted:true}` |
+| `GET /v1/sessions/{id}/metadata` | `{title,archived,revision}` |
+| `POST /v1/sessions/{id}/metadata` | `{title,archived,expected_revision}`；返回新 metadata，旧 revision 返回 409 |
+
+catalog 只包含宿主已有允许项的显示信息，不暴露模型密钥、HTTP endpoint、凭据环境变量或任意配置编辑权限。
+session index 的 `last_prompt` 是最多 240 个 Unicode 字符的预览；完整原文由原始 `user_message`
+事件及 request receipt 提供。索引查询不组装所有 Runtime，也不占用 loaded-session 槽位。
+未加载会话的索引不声明 cleanup 已确认、不返回可审批动作；前一进程记录为 running 的会话在索引中显示
+unknown，打开会话后再读取准确恢复状态。
+
+metadata 保存在独立的 `sdk_session_metadata` 表，旧会话默认 `title:null, archived:false, revision:0`。
+标题修剪两侧空白，最多 120 个 Unicode 字符且不能含控制字符。归档仅影响呈现，不取消任务、
+删除历史或改变执行权限。修改通过 SQLite 事务比较 revision；其他设备先保存时必须刷新后重新审阅。
+
+receipt 是只读查询：找到时只能证明准确请求已 admission；404 **不能**证明一个仍在途的 POST 未执行。
+客户端在超时或丢失响应后保留原 session、request ID 和 prompt，以 GET 核对，不自动再次 POST。
+多端共享持久化的会话及事件序列；连接中断、手机退到后台与实际运行终态仍是不同状态。
+
+### 开启 Web
+
+在原有私有 service.toml 中增加：
+
+```toml
+[browser]
+origin = "https://agent.example.com"
+assets = "/opt/ex-agent/web"
+```
+
+`origin` 必须为没有账号、路径、query 或 fragment 的规范 origin。远程要求 HTTPS；
+本机开发只允许显式的 numeric-loopback HTTP。服务仍只监听 loopback，反向代理必须保留该准确 Host。
+Web 静态目录与服务/模型配置都必须在任何模型可写工作区之外。
+
+静态白名单只开放 `/`、`/index.html`、`/app.js`、`/domain.js`、`/markdown.js`、
+`/i18n.js`、`/styles.css` 和 `/icon.svg`。这些文件放在显式 assets 目录；请求不能读取目录中的
+其他文件，也不能通过符号链接越过该目录。每个文件最多 2 MiB，响应包含 CSP、no-store、
+nosniff 和 no-referrer；没有任意路径 SPA fallback 或 CORS。
+
+| 浏览器端点 | 行为 |
+|---|---|
+| `GET /api/bootstrap` | `{product,version,api_version:1,authenticated,csrf_token}`；未登录时 csrf_token 为 null |
+| `POST /api/auth` | `{token}`；宿主访问令牌换取 HttpOnly、SameSite=Strict、host-only cookie；HTTPS 时添加 Secure |
+| `POST /api/logout` | 空对象 `{}`，销毁当前浏览器会话，清除 cookie |
+| `/api/v1/...` | 同上 `/v1/...` 的 DTO/执行语义，改为 cookie 认证 |
+
+普通浏览器 POST 必须带配置中的准确 `Origin`；登录后的 POST 还必须带当前 bootstrap 返回的
+`X-EX-Agent-CSRF`。错误 Host、Origin、跨站 Fetch Metadata、重复 cookie 和混用 Bearer 均拒绝。
+模型凭据留在宿主；浏览器登录框输入的是宿主访问令牌，客户端不把它持久保存在 localStorage 或 URL。
+
+浏览器会话最多 64 个，最长 12 小时，保存在该宿主进程内；宿主重启后重新登录，任务和历史不会重置。
+每分钟八次错误令牌后暂时拒绝继续登录。退出一个客户端不会撤销其他已登录客户端。
+这是单宿主、同一信任调用者的访问模型，没有新增多租户或设备角色委派。
+
+### 独立桌面宿主协议
+
+桌面应用从自己的安装资源启动本仓库服务，不启动或依赖 EX Pilot：
+
+```text
+ex-agent-service --desktop --data-dir ABSOLUTE_PRIVATE_DIR --assets ABSOLUTE_WEB_DIR
+```
+
+父进程生成高熵 `EX_AGENT_DESKTOP_BOOTSTRAP` 环境值，保留 stdin 管道。服务读取后立即移除该环境值，
+绑定 `127.0.0.1:0`，并仅向私有 stdout 管道输出：
+
+```text
+EX_AGENT_DESKTOP_READY={"port":12345,"pid":6789}
+```
+
+端口由实际 listener 分配，stdout 不包含认证值。父进程用原生 HTTP 客户端向准确 loopback origin
+的 `POST /api/desktop-bootstrap` 发送空对象与 `X-EX-Agent-Bootstrap` header。
+nonce 在 60 秒内仅可交换一次，返回的 HttpOnly cookie 由原生 WebView cookie API 注入。
+nonce、cookie 和模型凭据不进入 URL 或 JavaScript bridge。
+
+私有目录中可存在 `desktop.toml`，其 `[engine]` 沿用 EngineOptions 的宿主允许项；
+引擎状态位置固定为该目录下的 `state`。未配置时仅启用 basic/mock，属于明确的离线演示，
+不会假装连接真实模型。配置文件和 assets 同样禁止位于允许模型写入的工作区中。
+
+stdin EOF 与 Ctrl-C 都请求停止接收新请求，再通过原 Engine 的取消/清理流程等待最多 30 秒。
+未知副作用或清理超时返回非零退出，父进程不能把进程消失、断线或发送取消本身当成任务成功。
+桌面窗口退出会关闭其拥有的本地服务；连接独立远程宿主的 Web/移动客户端退出不主动取消宿主任务。

@@ -177,6 +177,8 @@ class ReleaseTests(unittest.TestCase):
         for name in ("Cargo.toml", "Cargo.lock"):
             path = self.root / name
             self.write(name, path.read_text(encoding="utf-8").replace("1.0.0-rc.1", "1.0.0"))
+        self.git("add", "Cargo.toml", "Cargo.lock")
+        self.git("commit", "-qm", "explicit stable version fixture")
         with self.assertRaisesRegex(support.ReleaseError, "stable release requires a passed"):
             package_release.package_release(self.root, support.TARGETS[0], self.root / "binaries", self.root / "stable-dist")
 
@@ -185,10 +187,26 @@ class ReleaseTests(unittest.TestCase):
             self.write(name, path.read_text(encoding="utf-8").replace('version = "1.0.0"', 'version = "1.0.0-rc.1"', 1))
         self.write(support.EVIDENCE_PATH, json.dumps(historical))
         self.write("crates/agent-example/src/lib.rs", "pub fn value() -> u8 { 2 }\n")
-        self.git("add", "crates/agent-example/src/lib.rs")
+        self.git("add", "Cargo.toml", "Cargo.lock", "crates/agent-example/src/lib.rs")
         self.git("commit", "-qm", "new candidate implementation")
         with self.assertRaisesRegex(support.ReleaseError, "tested and current sources"):
             package_release.package_release(self.root, support.TARGETS[0], self.root / "binaries", self.root / "stale-rc-dist")
+
+    def test_dirty_release_version_and_nonhead_publication_rejected(self):
+        original = (self.root / "Cargo.toml").read_text(encoding="utf-8")
+        self.write("Cargo.toml", original.replace("1.0.0-rc.1", "1.0.0-rc.2"))
+        with self.assertRaisesRegex(support.ReleaseError, "committed version"):
+            package_release.package_release(self.root, support.TARGETS[0],
+                                            self.root / "binaries", self.root / "dist")
+        with patch.object(publish_release, "gh") as command:
+            with self.assertRaisesRegex(support.ReleaseError, "committed version"):
+                publish_release.publish_release(self.root, "example/repository", self.commit)
+            command.assert_not_called()
+        self.write("Cargo.toml", original)
+        with patch.object(publish_release, "gh") as command:
+            with self.assertRaisesRegex(support.ReleaseError, "checkout HEAD"):
+                publish_release.publish_release(self.root, "example/repository", "f" * 40)
+            command.assert_not_called()
 
     def test_missing_and_bad_assets_stop_before_any_github_mutation(self):
         assets = self.package_all()

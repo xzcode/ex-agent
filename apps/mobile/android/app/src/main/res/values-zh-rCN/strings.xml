@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EX Agent</string>
+    <string name="connections">连接</string>
+    <string name="connection_intro">随时查看项目、推进任务和处理审批。</string>
+    <string name="connection_help">连接你的 EX Agent HTTPS 地址，再使用工作台提供的邀请配对此设备。</string>
+    <string name="connection_name">连接名称</string>
+    <string name="connection_address">HTTPS 地址</string>
+    <string name="connection_placeholder">https://pilot.example.com:7443</string>
+    <string name="save_connect">保存并连接</string>
+    <string name="new_connection">新建连接</string>
+    <string name="saved_connections">已保存的连接</string>
+    <string name="connect">连接</string>
+    <string name="return_workspace">返回工作台</string>
+    <string name="forget">移除</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确认</string>
+    <string name="back">返回</string>
+    <string name="more_actions">更多操作</string>
+    <string name="reload">重新加载页面</string>
+    <string name="retry">重试连接</string>
+    <string name="disconnect">在此设备断开</string>
+    <string name="clear_notice">切换连接会清除此设备当前的浏览器会话，服务端任务会继续运行。需要撤销设备权限时，请使用工作台的设备设置。</string>
+    <string name="forget_notice">移除此地址？如果正在连接，还会清除本地浏览器会话，服务端任务会继续运行。</string>
+    <string name="reload_notice">重新加载此页面？当前页面中尚未发送的文字可能丢失，已提交的任务会继续运行。</string>
+    <string name="disconnect_notice">清除本地浏览器会话并返回连接页？服务端任务会继续运行。</string>
+    <string name="invalid_address">请输入不含用户名、密码、查询参数或片段的 HTTPS 地址，使用远程监听器的根地址。</string>
+    <string name="invalid_name">请输入连接名称。</string>
+    <string name="storage_failed">无法保存连接状态。请确认设备存储可用后重试。</string>
+    <string name="opening">正在打开工作台…</string>
+    <string name="clearing">正在清除上一个设备会话…</string>
+    <string name="connection_failed">无法加载工作台。请检查地址和网络后重试。</string>
+    <string name="tls_failed">无法建立可信的 HTTPS 连接。请检查服务端证书和地址。</string>
+    <string name="process_failed">页面已停止。请重新加载以恢复连接；已提交的任务仍由服务端管理。</string>
+    <string name="webview_update">请将 Android 系统 WebView 更新至 111 或更新版本，然后重试。</string>
+    <string name="external_link">在浏览器打开？</string>
+    <string name="external_notice">此链接会离开当前工作台，并在系统浏览器的独立会话中打开。</string>
+    <string name="open_browser">打开浏览器</string>
+    <string name="blocked_link">无法在工作台中打开此链接。</string>
+    <string name="preview_build">移动预览版 %1$s · %2$s</string>
+</resources>

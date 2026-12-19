@@ -2,13 +2,34 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-从基础协议和自主运行循环构建的 Rust 通用 Agent 执行引擎。
+具有独立桌面、Web、Android 和 iOS 客户端的 Agent 应用，底层使用自主实现的 Rust 执行引擎。
 
-**当前开发版本：1.0.1-rc.1。** 这是已发布 **1.0.0** 之后的命令行体验改进候选版。[当前真实模型验收记录](docs/LIVE-ACCEPTANCE.json) 明确为 **pending**，检查项为空；离线 CLI 验证不构成新版本的稳定发布或真实模型验收。参见[当前发布说明](docs/RELEASE-NOTES.md)与[发布门禁](docs/RELEASE.md)。
+**当前开发版本：1.1.0-rc.1。** M31–M38 的客户端在本仓库实现。桌面应用捆绑 EX Agent 自己的服务和界面，Web 与手机直接连接该服务，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[阶段计划](docs/M31-M38-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
 
-M11–M30 已在包含 20 个 crate 的 Rust 工作区实现。历史 **1.0.0** 的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 真实验收独立记录在原样保留的 [M30 报告](docs/M30-LIVE-ACCEPTANCE.json)：包含 14 次模型请求、工具反馈、实际失败后修复通过的代码测试及独立产物检查。这份证据绑定原被测源码，不能作为当前候选版的新验收。其他 provider 和模型的验证状态分别记录。原 M01–M10 教学项目保持独立。
+## 独立客户端
 
-本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API 以及 EX Pilot 的结构化接入共用同一 Runtime。发布流程构建五种原生控制器目标；实际工作区执行端目前需要 Linux。
+| 客户端 | 交付形式 | 任务执行位置 |
+|---|---|---|
+| Windows x64 | 桌面安装器 | 捆绑服务；工作区操作使用已配置的 Linux Worker |
+| macOS Intel / Apple Silicon | 分架构 DMG | 捆绑服务；工作区操作使用已配置的 Linux Worker |
+| Linux x86_64 | 桌面 DEB | 捆绑服务；本地执行须通过内核隔离能力检查 |
+| Web | 服务内的 Web 界面及独立 Web ZIP | 已连接的 EX Agent 服务 |
+| Android | 独立应用及开发 APK | 通过 HTTPS 连接 EX Agent 服务 |
+| iOS | 独立应用、模拟器构建及未签名设备归档 | 通过 HTTPS 连接服务；真机安装需要 Apple 签名 |
+
+工作台提供会话搜索、模型／Profile／环境选择、任务对话、工具活动、确切动作审批、命名与归档、明暗主题、中英文、键盘操作及手机布局。连接同一服务的设备共享持久会话和事件；网络提交回执未知时保留原请求，查询确认后再继续，不自动重发。
+
+桌面首次启动使用明确标注的离线模型，发送 `/chain` 可实际运行工具反馈链并得到 600。真实模型由宿主配置，凭据放在项目之外；界面选择服务允许的连接，不在浏览器保存模型 API Key。
+
+发布前必须具备同一提交的五平台控制器、四种桌面安装包、Android、iOS 和 Web 产物。原生验收必须在已安装的应用内完成认证和实际任务，成功后的发行附件包括原始截图与校验和。[下载及准确发布状态](https://github.com/xzcode/ex-agent/releases)。
+
+[当前真实模型验收](docs/LIVE-ACCEPTANCE.json)为 **pending**。确定性浏览器／原生测试实际运行引擎和工具，但不能替代当前候选版的真实模型验收。Apple 签名、Android 生产签名、真机与商店发行状态分别记录在产物中。详见[发布门禁与平台范围](docs/RELEASE.md)。
+
+## 共用引擎与历史记录
+
+M11–M30 在包含 20 个 crate 的 Rust 工作区实现。本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API，以及 EX Pilot 的可选公共 API 接入共用同一 Runtime。原 M01–M10 教学项目保持独立。
+
+历史 **1.0.0** 的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 验收记录在原样保留的 [M30 报告](docs/M30-LIVE-ACCEPTANCE.json)，包含 14 次模型请求及独立产物检查。这份证据绑定原被测源码，不能作为当前候选版的新验收；其他 provider 和模型的验证状态分别记录。
 
 ## 启动引擎
 

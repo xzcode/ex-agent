@@ -103,3 +103,59 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ConnectionInfo {
+    pub id: String,
+    pub provider: String,
+    pub model: String,
+}
+/// Safe display metadata. Credentials, endpoints and environment are never exposed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HostCatalog {
+    pub product: String,
+    pub version: String,
+    pub connections: Vec<ConnectionInfo>,
+    pub profiles: Vec<String>,
+    pub workspaces: Vec<String>,
+    pub workers: Vec<String>,
+    pub max_prompt_bytes: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionIndexItem {
+    pub metadata: SessionMetadata,
+    pub config: CreateSession,
+    /// An index snapshot; open the session to inspect its exact current approval.
+    pub view: SessionView,
+    /// At most 240 Unicode characters; the complete prompt remains in events/receipt.
+    pub last_prompt: Option<String>,
+    pub event_cursor: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionPage {
+    pub sessions: Vec<SessionIndexItem>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
+/// A read-only admission record. A missing record is not permission to replay.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RequestRecord {
+    pub session_id: String,
+    pub request_id: String,
+    pub prompt: String,
+    pub admitted: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SessionMetadata {
+    pub title: Option<String>,
+    pub archived: bool,
+    pub revision: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSessionMetadata {
+    pub title: Option<String>,
+    pub archived: bool,
+    pub expected_revision: u64,
+}

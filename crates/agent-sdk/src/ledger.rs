@@ -31,7 +31,7 @@ impl Ledger {
             session_id TEXT NOT NULL, request_id TEXT NOT NULL,
             fingerprint TEXT NOT NULL, decision TEXT NOT NULL,
             PRIMARY KEY(session_id,request_id,fingerprint));
-          CREATE TABLE IF NOT EXISTS sdk_resource_claims (resource TEXT PRIMARY KEY, session_id TEXT NOT NULL, request_id TEXT NOT NULL);",
+          CREATE TABLE IF NOT EXISTS sdk_resource_claims (resource TEXT PRIMARY KEY, session_id TEXT NOT NULL, request_id TEXT NOT NULL);\n          CREATE TABLE IF NOT EXISTS sdk_session_metadata (session_id TEXT PRIMARY KEY, title TEXT, archived INTEGER NOT NULL, revision INTEGER NOT NULL);",
             )
             .map_err(|_| ApiError::internal())?;
         Ok(Self(Mutex::new(connection)))
@@ -55,6 +55,128 @@ impl Ledger {
             },
         )
         .transpose()
+    }
+    pub fn list(&self, after: &str, limit: usize) -> Result<Vec<Record>, ApiError> {
+        let c = self.0.lock().map_err(|_| ApiError::internal())?;
+        let mut q = c.prepare("SELECT config,host_digest,request_id,state,expected_run_id FROM sdk_sessions WHERE id > ?1 ORDER BY id LIMIT ?2")
+            .map_err(|_| ApiError::internal())?;
+        let rows = q
+            .query_map(
+                params![
+                    after,
+                    i64::try_from(limit).map_err(|_| ApiError::internal())?
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .map_err(|_| ApiError::internal())?;
+        rows.map(|row| {
+            let (config, host_digest, request_id, state, expected_run_id) =
+                row.map_err(|_| ApiError::internal())?;
+            Ok(Record {
+                config: serde_json::from_str(&config).map_err(|_| ApiError::internal())?,
+                host_digest,
+                request_id,
+                state,
+                expected_run_id: u64::try_from(expected_run_id)
+                    .map_err(|_| ApiError::internal())?,
+            })
+        })
+        .collect()
+    }
+    pub fn request(
+        &self,
+        id: &str,
+        request_id: &str,
+    ) -> Result<Option<crate::RequestRecord>, ApiError> {
+        let c = self.0.lock().map_err(|_| ApiError::internal())?;
+        let prompt: Option<String> = c
+            .query_row(
+                "SELECT prompt FROM sdk_requests WHERE session_id=?1 AND request_id=?2",
+                params![id, request_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| ApiError::internal())?;
+        Ok(prompt.map(|prompt| crate::RequestRecord {
+            session_id: id.into(),
+            request_id: request_id.into(),
+            prompt,
+            admitted: true,
+        }))
+    }
+    pub fn metadata(&self, id: &str) -> Result<crate::SessionMetadata, ApiError> {
+        let c = self.0.lock().map_err(|_| ApiError::internal())?;
+        let found: Option<(Option<String>, bool, i64)> = c
+            .query_row(
+                "SELECT title,archived,revision FROM sdk_session_metadata WHERE session_id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|_| ApiError::internal())?;
+        found
+            .map(|(title, archived, revision)| {
+                Ok(crate::SessionMetadata {
+                    title,
+                    archived,
+                    revision: u64::try_from(revision).map_err(|_| ApiError::internal())?,
+                })
+            })
+            .unwrap_or_else(|| Ok(crate::SessionMetadata::default()))
+    }
+    pub fn update_metadata(
+        &self,
+        id: &str,
+        update: crate::UpdateSessionMetadata,
+    ) -> Result<crate::SessionMetadata, ApiError> {
+        let mut c = self.0.lock().map_err(|_| ApiError::internal())?;
+        let tx = c
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| ApiError::internal())?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sdk_sessions WHERE id=?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(|_| ApiError::internal())?;
+        if !exists {
+            return Err(ApiError::new(404, "not_found", "session not found"));
+        }
+        let revision: Option<i64> = tx
+            .query_row(
+                "SELECT revision FROM sdk_session_metadata WHERE session_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| ApiError::internal())?;
+        let revision = u64::try_from(revision.unwrap_or(0)).map_err(|_| ApiError::internal())?;
+        if revision != update.expected_revision {
+            return Err(ApiError::conflict(
+                "session metadata changed; refresh before saving",
+            ));
+        }
+        let next = revision
+            .checked_add(1)
+            .and_then(|r| i64::try_from(r).ok())
+            .ok_or_else(ApiError::internal)?;
+        tx.execute("INSERT INTO sdk_session_metadata(session_id,title,archived,revision) VALUES (?1,?2,?3,?4) ON CONFLICT(session_id) DO UPDATE SET title=excluded.title,archived=excluded.archived,revision=excluded.revision",
+            params![id,update.title,update.archived,next]).map_err(|_| ApiError::internal())?;
+        tx.commit().map_err(|_| ApiError::internal())?;
+        Ok(crate::SessionMetadata {
+            title: update.title,
+            archived: update.archived,
+            revision: next as u64,
+        })
     }
     pub fn create(&self, config: &CreateSession, digest: &str) -> Result<(), ApiError> {
         let c = self.0.lock().map_err(|_| ApiError::internal())?;

@@ -10,7 +10,7 @@ import tempfile
 
 from release_support import (
     COMMIT_SHA, TARGETS, ReleaseError, archive_name, json_loads, load_acceptance,
-    require, sha256_file, source_fingerprint, verify_archive, version_at,
+    require, require_release_identity, sha256_file, source_fingerprint, verify_archive,
 )
 
 
@@ -85,7 +85,7 @@ def verify_remote_release(root: Path, repo: str, tag: str, commit: str, prerelea
 def publish_release(root: Path, repo: str, commit: str) -> None:
     require(COMMIT_SHA.fullmatch(commit) is not None, "publication requires a full Git commit ID")
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is not None, "invalid GitHub repository")
-    version = version_at(root)
+    version = require_release_identity(root, commit)
     tag = "v" + version
     prerelease = "-rc." in version
     fingerprint = source_fingerprint(root)
@@ -96,6 +96,11 @@ def publish_release(root: Path, repo: str, commit: str) -> None:
         archive = root / "dist" / archive_name(version, target)
         assets.extend(verify_archive(archive, version=version, commit=commit, target=target,
                                      fingerprint=fingerprint, evidence=evidence))
+    # Independent clients are mandatory for the 1.1 product line. Validate all
+    # targets before creating a tag or making any externally visible change.
+    from client_release import clients_required, collect_client_assets
+    if clients_required(version):
+        assets.extend(collect_client_assets(root, version=version, commit=commit))
     ensure_tag(root, repo, tag, commit)
     release = api(root, f"repos/{repo}/releases/tags/{tag}", missing_ok=True)
     retained = release is not None

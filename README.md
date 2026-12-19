@@ -2,13 +2,34 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A Rust-native, general-purpose Agent Harness, developed from first principles.
+An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**Current development version: 1.0.1-rc.1.** This candidate adds terminal usability improvements after the published **1.0.0** release. Its [current live-acceptance record](docs/LIVE-ACCEPTANCE.json) is **pending**, with no completed checks. Offline CLI tests do not certify this candidate for a stable release. See the [current release notes](docs/RELEASE-NOTES.md) and [release gates](docs/RELEASE.md).
+**Current development version: 1.1.0-rc.1.** The M31–M38 client work is maintained in this repository. Desktop applications bundle EX Agent's service and interface; Web and mobile clients connect directly to that service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
 
-M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's structured API integration share the original Runtime. SQLite recovery, exact-action approvals and independent task verification cover real file and process operations. The release pipeline targets five native controllers; execution Workers currently require Linux. M01–M10 remain standalone and unchanged.
+## Independent clients
 
-The historical **1.0.0** implementation was independently verified on OpenAI Responses / `gpt-6-luna`. Its unchanged [M30 live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office, with verified tool feedback, an actual failing-then-passing code test, and independently checked files. That report is bound to its tested source and does not validate the new candidate. Other providers and models retain their separately documented verification status.
+| Client | Distribution | Task execution |
+|---|---|---|
+| Windows x64 | Desktop installer | Bundled service; configured Linux Worker for workspace operations |
+| macOS Intel / Apple Silicon | Separate DMG packages | Bundled service; configured Linux Worker for workspace operations |
+| Linux x86_64 | Desktop DEB package | Bundled service; local execution requires supported kernel isolation |
+| Web | Static client in the service and a separate Web ZIP | The connected EX Agent service |
+| Android | Independent application; development APK | HTTPS connection to an EX Agent service |
+| iOS | Independent application; simulator build and unsigned device archive | HTTPS connection to an EX Agent service; device installation requires Apple signing |
+
+The workbench includes session search, model/profile/environment selection, task transcripts, tool activity, exact-action approval, session naming and archiving, light/dark themes, Chinese/English, keyboard navigation and phone layouts. Devices connected to the same service share its durable sessions and events. A missing network acknowledgement remains unresolved until the original request can be checked; the interface does not silently submit it again.
+
+A fresh desktop installation starts an explicitly labeled offline model. Send `/chain` to execute the real local tool feedback loop and obtain 600. Actual model connections are configured by the host, with credentials outside the project. The UI selects permitted connections; it does not store model API keys or invent an available model.
+
+Release publication requires the five controller targets, four desktop installers, Android, iOS and the Web client from the same commit. Native acceptance must complete an authenticated task inside the installed application. Release assets include original browser/native screenshots and checksums when those gates pass. [Downloads and exact release status](https://github.com/xzcode/ex-agent/releases).
+
+The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native task tests exercise the real engine and tools but do not certify this candidate against a live provider. Apple signing, production Android signing, physical-device and store distribution status are recorded separately in the packages. See [release gates and platform limits](docs/RELEASE.md).
+
+## Shared engine and historical evidence
+
+M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's optional API integration share the same Runtime. SQLite recovery, exact-action approvals and independent task verification cover file and process operations. M01–M10 remain standalone and unchanged.
+
+The historical **1.0.0** implementation was independently verified on OpenAI Responses / `gpt-6-luna`. Its unchanged [M30 live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office. That evidence is bound to its tested source and does not validate the new candidate. Other providers and models retain their separately documented verification status.
 
 ## Run the engine
 
