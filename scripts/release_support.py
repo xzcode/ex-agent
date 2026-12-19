@@ -28,7 +28,7 @@ PACKAGE_FILES = (
     "docs/ENGINE_GUIDE.md", "docs/api.md", "docs/workers.md", "docs/scheduler.md",
     "docs/RELEASE.md", "docs/RELEASE-NOTES.md", "docs/CLI-UX-VERIFICATION.md",
     "docs/M26-M30-ACCEPTANCE.md", "docs/M30-RELEASE-NOTES.md", "docs/M30-LIVE-ACCEPTANCE.json",
-    "docs/CLIENTS.md", "docs/clients-native.md", "docs/M31-M38-PLAN.md", "docs/M31-M38-ACCEPTANCE.md",
+    "docs/CLIENTS.md", "docs/CLIENT-QUICKSTART.md", "docs/clients-native.md", "docs/M31-M38-PLAN.md", "docs/M31-M38-ACCEPTANCE.md",
     "docs/screenshots/manifest.json", "docs/screenshots/ex-agent-desktop-conversation-zh-dark.png",
     "docs/screenshots/ex-agent-mobile-conversation-zh-light.png", "docs/screenshots/ex-agent-mobile-approval-zh-light.png",
 ) + WEB_FILES

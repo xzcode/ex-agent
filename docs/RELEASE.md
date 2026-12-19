@@ -52,7 +52,9 @@ ex-agent-service --config /private/service.toml
 ex-agent-worker --config /private/worker.json --listen 127.0.0.1:7812
 ```
 
-服务与 Worker 的配置、状态目录、令牌和验收合同必须位于可写工作区之外。运行服务的账户只需管理明确配置的项目；不要以系统目录作为工作区。两个监听器默认仅 loopback。跨主机接入使用经身份验证的 SSH 转发或由管理员维护的 HTTPS 终止，外侧也须保留 Bearer 验证，禁止公开无认证代理。令牌在宿主环境变量中配置，例子不含密钥。
+服务与 Worker 的配置、状态目录、令牌和验收合同必须位于可写工作区之外。运行服务的账户只需管理明确配置的项目；不要以系统目录作为工作区。两个监听器默认仅 loopback。跨主机接入使用经身份验证的 SSH 转发或由管理员维护的 HTTPS 终止。令牌在宿主环境变量中配置，例子不含密钥。
+
+反向代理按入口保留认证方式：原始 `/v1/...` API 与 Worker API 保留调用者的 `Authorization: Bearer …`，后端继续验证令牌；浏览器的 `/`、静态资源、`/api/bootstrap` 与 `/api/auth` 允许载入页面并完成登录，登录后的 `/api/v1/...` 和 `/api/logout` 使用 HttpOnly cookie，修改请求另验证准确 Origin 与 `X-EX-Agent-CSRF`。不要为浏览器入口注入或强制要求 Bearer Header，facade 会拒绝混用 Bearer 的请求。代理保留与 `[browser].origin` 一致的 Host、Cookie / Set-Cookie、Origin 和 CSRF Header，不增加跨站 CORS 授权。下载、实际安装路径和首次配置步骤见 [客户端快速开始](CLIENT-QUICKSTART.md)。
 
 API 详见 [api.md](api.md)，Worker 详见 [workers.md](workers.md)，嵌入式多 Agent 详见 [scheduler.md](scheduler.md)。服务的工作区/连接/角色/worker allowlist 是上限；API 请求不能借自行传路径增加执行权限。精确动作指纹审批、暂停、显式恢复及 Unknown 行为与 CLI 一致。
 

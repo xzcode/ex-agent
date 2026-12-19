@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Regression coverage for the simulator device-family mismatch seen in native CI."""
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 spec = importlib.util.spec_from_file_location("mobile_ios_smoke", Path(__file__).with_name("mobile-ios-smoke.py"))
 smoke = importlib.util.module_from_spec(spec)
@@ -67,6 +69,72 @@ class NativeLogRedactionTests(unittest.TestCase):
                     auth_smoke.test_command(["xcodebuild"], self.token, log)
             self.assertNotIn(self.token[:18], log.read_text())
             self.assertEqual(log.read_text().count("[redacted]"), 2)
+
+
+
+class NativeFailureObservationTests(unittest.TestCase):
+    def test_failure_reads_only_session_counts_and_allowed_states(self):
+        fixture = SimpleNamespace(token="private-fixture-test-token", _read_api=Mock(return_value={
+            "sessions": [
+                {"config": {"id": "private-session-id"}, "last_prompt": "private user content",
+                 "view": {"state": "idle", "report": "private model response"}},
+                {"view": {"state": "running"}},
+            ],
+            "has_more": False, "private": "do not publish",
+        }))
+        problem = RuntimeError("native control assertion failed")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with patch.object(auth_smoke, "test_command", side_effect=problem):
+                with self.assertRaises(RuntimeError) as raised:
+                    auth_smoke.run_native_test(["xcodebuild"], fixture, output)
+            self.assertIs(raised.exception, problem)
+            fixture._read_api.assert_called_once_with("/v1/sessions")
+            text = (output / "auth-session-state.json").read_text()
+            snapshot = json.loads(text)
+            self.assertEqual(snapshot["observed_sessions"], 2)
+            self.assertEqual(snapshot["states"], {"idle": 1, "running": 1})
+            self.assertNotIn("private", text)
+            self.assertNotIn("do not publish", text)
+
+    def test_unavailable_observation_keeps_the_native_failure_and_no_error_body(self):
+        fixture = SimpleNamespace(token="private-fixture-test-token",
+                                  _read_api=Mock(side_effect=RuntimeError("private response or token")))
+        problem = RuntimeError("original native failure")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with patch.object(auth_smoke, "test_command", side_effect=problem):
+                with self.assertRaises(RuntimeError) as raised:
+                    auth_smoke.run_native_test(["xcodebuild"], fixture, output)
+            self.assertIs(raised.exception, problem)
+            snapshot = (output / "auth-session-state.json").read_text()
+            self.assertEqual(json.loads(snapshot)["status"], "unavailable")
+            self.assertNotIn("private", snapshot)
+            fixture._read_api.assert_called_once_with("/v1/sessions")
+
+    def test_stage_copy_preserves_png_bytes_and_rejects_non_geometry_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            documents = folder / "Documents"; documents.mkdir()
+            output = folder / "evidence"; output.mkdir()
+            image = b"\x89PNG\r\n\x1a\noriginal-native-test-bytes"
+            metadata = {
+                "schema": "ex-agent-ios-step/v1", "phase": "before-create",
+                "webviews": 3, "matchingButtons": 1,
+                "frame": [200, 600, 120, 44], "webFrame": [0, 100, 400, 700],
+                "applicationFrame": [0, 0, 400, 900],
+                "enabled": True, "hittable": True, "center": [260, 622],
+            }
+            (documents / "native-before-create.png").write_bytes(image)
+            (documents / "native-before-create.json").write_text(json.dumps(metadata))
+            bad = {**metadata, "phase": "after-login", "fieldValue": "private credential"}
+            (documents / "native-after-login.png").write_bytes(image)
+            (documents / "native-after-login.json").write_text(json.dumps(bad))
+            auth_smoke.copy_stage_evidence(documents, output)
+            self.assertEqual((output / "ios-before-create.png").read_bytes(), image)
+            self.assertEqual(json.loads((output / "ios-before-create.json").read_text()), metadata)
+            self.assertFalse((output / "ios-after-login.png").exists())
+            self.assertFalse((output / "ios-after-login.json").exists())
 
 
 if __name__ == "__main__":

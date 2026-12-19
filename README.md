@@ -4,7 +4,9 @@
 
 An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**Current development version: 1.1.0-rc.1.** The M31–M38 client work is maintained in this repository. Desktop applications bundle EX Agent's service and interface; Web and mobile clients connect directly to that service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+**Current development version: 1.1.0-rc.1.** The M31–M38 client work is maintained in this repository. Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+
+**First run:** [Downloads, installation and model/host setup (中文)](docs/CLIENT-QUICKSTART.md).
 
 ## Independent clients
 

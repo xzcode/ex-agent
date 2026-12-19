@@ -4,7 +4,9 @@
 
 具有独立桌面、Web、Android 和 iOS 客户端的 Agent 应用，底层使用自主实现的 Rust 执行引擎。
 
-**当前开发版本：1.1.0-rc.1。** M31–M38 的客户端在本仓库实现。桌面应用捆绑 EX Agent 自己的服务和界面，Web 与手机直接连接该服务，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[阶段计划](docs/M31-M38-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
+**当前开发版本：1.1.0-rc.1。** M31–M38 的客户端在本仓库实现。桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[阶段计划](docs/M31-M38-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
+
+首次使用请先看[下载、安装与模型／宿主配置](docs/CLIENT-QUICKSTART.md)。
 
 ## 独立客户端
 

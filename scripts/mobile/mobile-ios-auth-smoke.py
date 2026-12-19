@@ -50,6 +50,77 @@ def test_command(arguments: list[str], token: str, log: Path) -> None:
         raise RuntimeError("Native iOS task test failed; see sanitized authenticated-task.log")
 
 
+def observe_failed_sessions(fixture: Fixture, output: Path) -> None:
+    """Observe the still-live service; never create, resume or submit a session."""
+    snapshot = {"schema": "ex-agent-ios-session-state/v1",
+                "capture": "fixture-alive-after-test-failure", "status": "unavailable"}
+    try:
+        page = fixture._read_api("/v1/sessions")  # This helper performs GET only.
+        sessions = page.get("sessions")
+        if not isinstance(sessions, list) or len(sessions) > 100 or not isinstance(page.get("has_more"), bool):
+            raise ValueError("Unexpected session observation")
+        allowed = {"idle", "running", "waiting_approval", "completed", "failed", "cancelled", "unknown"}
+        states = {}
+        for session in sessions:
+            state = session.get("view", {}).get("state")
+            state = state if isinstance(state, str) and state in allowed else "unknown"
+            states[state] = states.get(state, 0) + 1
+        snapshot.update({"status": "observed", "observed_sessions": len(sessions),
+                         "has_more": page["has_more"], "states": states})
+    except Exception:
+        # Never serialize service response bodies or exception details into evidence.
+        pass
+    try:
+        (output / "auth-session-state.json").write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def run_native_test(arguments: list[str], fixture: Fixture, output: Path) -> None:
+    try:
+        test_command(arguments, fixture.token, output / "authenticated-task.log")
+    except Exception:
+        observe_failed_sessions(fixture, output)
+        raise
+
+
+def copy_stage_evidence(documents: Path, output: Path) -> None:
+    """Keep bounded original images and geometry-only pre-gesture metadata."""
+    def bounded(path: Path, limit: int) -> bytes:
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("Stage evidence exceeds its limit")
+        return data
+
+    fields = {"schema", "phase", "webviews", "matchingButtons", "frame", "webFrame",
+              "applicationFrame", "enabled", "hittable", "center"}
+    for phase in ("after-login", "before-create"):
+        try:
+            metadata = json.loads(bounded(documents / f"native-{phase}.json", 16 * 1024))
+            if (set(metadata) != fields or metadata["schema"] != "ex-agent-ios-step/v1"
+                    or metadata["phase"] != phase):
+                raise ValueError("Unexpected stage metadata")
+            for key in ("frame", "webFrame", "applicationFrame", "center"):
+                values = metadata[key]
+                expected = 2 if key == "center" else 4
+                if (not isinstance(values, list) or len(values) != expected
+                        or any(type(value) not in (int, float) or not -100000 < value < 100000 for value in values)):
+                    raise ValueError("Invalid stage geometry")
+            if (any(type(metadata[key]) is not bool for key in ("enabled", "hittable"))
+                    or any(type(metadata[key]) is not int or not 0 <= metadata[key] <= 1000
+                           for key in ("webviews", "matchingButtons"))):
+                raise ValueError("Invalid stage control state")
+            image = bounded(documents / f"native-{phase}.png", 16 * 1024 * 1024)
+            if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Stage screenshot is not a PNG")
+            (output / f"ios-{phase}.png").write_bytes(image)
+            (output / f"ios-{phase}.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError, TypeError, KeyError):
+            # Diagnostics do not replace or relax the original native assertion.
+            pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--service", type=Path, required=True)
@@ -97,8 +168,9 @@ def main() -> None:
                              "-derivedDataPath", str(private_path / "DerivedData"),
                              "-resultBundlePath", str(private_path / "NativeTask.xcresult"),
                              "CODE_SIGNING_ALLOWED=NO", "EX_AGENT_BUILD_REVISION=" + args.revision]
-                test_command(arguments, fixture.token, args.output / "authenticated-task.log")
+                run_native_test(arguments, fixture, args.output)
                 container = Path(simctl("get_app_container", device, RUNNER, "data").strip())
+                copy_stage_evidence(container / "Documents", args.output)
                 native_result = json.loads((container / "Documents/native-task-result.json").read_text())
                 if (native_result.get("status") != "passed"
                         or native_result.get("authenticated_native_task") != "passed"
@@ -149,6 +221,7 @@ def main() -> None:
         captured = False
         try:
             container = Path(simctl("get_app_container", device, RUNNER, "data").strip()) / "Documents"
+            copy_stage_evidence(container, args.output)
             source = container / "native-auth-state.png"
             if source.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
                 shutil.copyfile(source, args.output / "auth-failure.png")

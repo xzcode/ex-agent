@@ -1,12 +1,83 @@
-"""Focused regressions for preserving the legal bytes of shipped native dependencies."""
+"""Focused regressions for native evidence and the legal bytes of shipped dependencies."""
 from __future__ import annotations
 import hashlib,importlib.util,io,json,tempfile,unittest,uuid,zipfile
 from pathlib import Path
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location("mobile_package",ROOT/"scripts/mobile/mobile-package.py")
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 export_spec=importlib.util.spec_from_file_location("installed_smoke",ROOT/"scripts/native/installed_smoke.py")
 exports=importlib.util.module_from_spec(export_spec);export_spec.loader.exec_module(exports)
+
+android_spec=importlib.util.spec_from_file_location("android_native_auth_smoke",ROOT/"scripts/mobile/mobile-android-auth-smoke.py")
+android=importlib.util.module_from_spec(android_spec);android_spec.loader.exec_module(android)
+
+class AndroidHierarchyEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
+        self.path=self.root/"observation.xml"
+    def tearDown(self):self.temp.cleanup()
+    def observe(self,outcomes):
+        self.dumps=[];self.reads=[];self.removed=[];self.waits=[]
+        successful=set()
+        payloads={}
+        def device(command,**_):
+            if command[:5]==["adb","shell","uiautomator","dump","--windows"]:
+                remote=command[-1]
+                self.assertRegex(remote,r"^/sdcard/ex-agent-auth-smoke-[0-9a-f]{32}\.xml$")
+                self.assertNotIn(remote,self.dumps)
+                self.dumps.append(remote)
+                outcome=outcomes[len(self.dumps)-1]
+                if outcome=="timeout":raise android.subprocess.TimeoutExpired(command,60)
+                completed="UI hierchary dumped to: "+remote+"\n"
+                payloads[remote]='<hierarchy observation="failed-attempt"/>'
+                if outcome=="busy":return android.subprocess.CompletedProcess(command,3,completed,"")
+                if outcome=="stderr":return android.subprocess.CompletedProcess(command,1,completed,"transport disconnected")
+                if outcome=="error":return android.subprocess.CompletedProcess(command,1,"ERROR: no UI root","")
+                successful.add(remote)
+                payloads[remote]="<invalid" if outcome=="invalid" else '<hierarchy observation="fresh"/>'
+                return android.subprocess.CompletedProcess(command,0,completed,"")
+            if command[:3]==["adb","shell","cat"]:
+                remote=command[-1];self.reads.append(remote)
+                self.assertIn(remote,successful,"A nonzero dump must never supply accepted XML")
+                return android.subprocess.CompletedProcess(command,0,payloads[remote],"")
+            if command[:4]==["adb","shell","rm","-f"]:
+                remote=command[-1];self.assertIn(remote,self.dumps);self.removed.append(remote)
+                return android.subprocess.CompletedProcess(command,0,"","")
+            self.fail("Observation retry issued an unexpected device command: "+str(command))
+        with patch.object(android.subprocess,"run",side_effect=device),patch.object(android.time,"sleep") as sleep:
+            try:return android.hierarchy(self.path)
+            finally:self.waits=[call.args for call in sleep.call_args_list]
+    def test_reported_completion_with_nonzero_status_requires_new_successful_xml(self):
+        tree=self.observe(["busy","ok"])
+        self.assertEqual(tree.get("observation"),"fresh")
+        self.assertEqual(len(self.dumps),2)
+        self.assertEqual(self.reads,[self.dumps[-1]])
+        self.assertEqual(self.removed,self.dumps)
+        self.assertEqual(self.waits,[(1,)])
+        self.assertIn('observation="fresh"',self.path.read_text(encoding="utf-8"))
+        records=[json.loads(line) for line in (self.root/"auth-dump-retries.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(records),1);self.assertEqual(records[0]["exit_code"],3)
+        self.assertTrue(records[0]["retry"])
+    def test_other_errors_and_timeouts_are_not_retried(self):
+        for outcome in ("stderr","error","timeout"):
+            with self.subTest(outcome=outcome),self.assertRaises(RuntimeError):self.observe([outcome])
+            self.assertEqual(len(self.dumps),1);self.assertEqual(self.reads,[])
+            self.assertEqual(self.removed,self.dumps);self.assertEqual(self.waits,[])
+            self.assertFalse(self.path.exists())
+    def test_three_nonzero_completions_cannot_reuse_previous_evidence(self):
+        self.path.write_text("previous local evidence",encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError,"three completion-status attempts"):
+            self.observe(["busy"]*3)
+        self.assertEqual(len(self.dumps),3);self.assertEqual(self.reads,[])
+        self.assertEqual(self.removed,self.dumps);self.assertEqual(self.waits,[(1,),(1,)])
+        self.assertEqual(self.path.read_text(encoding="utf-8"),"previous local evidence")
+        records=[json.loads(line) for line in (self.root/"auth-dump-retries.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(records),3);self.assertFalse(records[-1]["retry"])
+    def test_successful_status_still_requires_parseable_fresh_xml(self):
+        with self.assertRaises(android.ET.ParseError):self.observe(["invalid"])
+        self.assertEqual(len(self.dumps),1);self.assertEqual(self.waits,[])
+        self.assertEqual(self.removed,self.dumps);self.assertFalse(self.path.exists())
 
 class NativeExportEvidenceTests(unittest.TestCase):
     def setUp(self):

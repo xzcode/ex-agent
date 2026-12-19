@@ -38,10 +38,40 @@ def adb(*arguments: str, timeout: int = 60, check: bool = True) -> str:
 
 
 def hierarchy(path: Path) -> ET.Element:
-    adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ex-agent-auth-smoke.xml")
-    source = adb("shell", "cat", "/sdcard/ex-agent-auth-smoke.xml")
-    path.write_text(clean(source), encoding="utf-8")
-    return ET.fromstring(source)
+    for attempt in range(1, 4):
+        # Only observation is retried. A fresh owned path for every attempt
+        # prevents an earlier dump from satisfying any native UI assertion.
+        remote = "/sdcard/ex-agent-auth-smoke-" + uuid.uuid4().hex + ".xml"
+        command = ["adb", "shell", "uiautomator", "dump", "--windows", remote]
+        try:
+            try:
+                result = subprocess.run(command, text=True, encoding="utf-8", errors="replace",
+                                        capture_output=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Android UI hierarchy observation exceeded its deadline") from None
+            if result.returncode == 0:
+                source = adb("shell", "cat", remote)
+                tree = ET.fromstring(source)
+                path.write_text(clean(source), encoding="utf-8")
+                return tree
+            completed = "UI hierchary dumped to: " + remote
+            if result.stdout.strip() != completed or result.stderr.strip():
+                raise RuntimeError("Android UI hierarchy command failed with exit code "
+                                   + str(result.returncode) + ": " + clean(result.stderr + result.stdout))
+            record = {"observation": path.name, "attempt": attempt,
+                      "exit_code": result.returncode,
+                      "reason": "dump reported completion but exited nonzero",
+                      "retry": attempt < 3}
+            with (path.parent / "auth-dump-retries.jsonl").open("a", encoding="utf-8") as log:
+                log.write(json.dumps(record) + "\n")
+            if attempt == 3:
+                raise RuntimeError("Android UI hierarchy observation failed after three completion-status attempts")
+        finally:
+            # This pathname is unique to this attempt. No app input, session,
+            # service request, or other device file is replayed or removed.
+            adb("shell", "rm", "-f", remote, timeout=30, check=False)
+        time.sleep(1)
+    raise RuntimeError("Android UI hierarchy observation did not complete")
 
 
 def nodes(tree: ET.Element):

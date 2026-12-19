@@ -11,6 +11,44 @@ final class NativeTaskTests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    private func readyToTap(_ button: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard button.exists, button.isEnabled, button.isHittable else { return false }
+        let frame = button.frame
+        return !frame.isEmpty && !frame.isNull
+            && [frame.minX, frame.minY, frame.width, frame.height].allSatisfy { $0.isFinite }
+            && app.frame.contains(frame)
+    }
+
+    private func captureStage(_ phase: String, app: XCUIApplication, web: XCUIElement,
+                              button: XCUIElement, matchingButtons: Int) throws {
+        let documents = try XCTUnwrap(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let image = app.screenshot().pngRepresentation
+        guard image.count <= 16 * 1024 * 1024 else {
+            throw NSError(domain: "EXAgentNativeSmoke", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Native diagnostic image exceeds its bound"])
+        }
+        func coordinates(_ frame: CGRect) -> [Double] {
+            [Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)]
+        }
+        // Only geometry and booleans are recorded: no field values, labels or credentials.
+        let frame = button.frame
+        let metadata: [String: Any] = [
+            "schema": "ex-agent-ios-step/v1", "phase": phase,
+            "webviews": app.webViews.count, "matchingButtons": matchingButtons,
+            "frame": coordinates(frame), "webFrame": coordinates(web.frame),
+            "applicationFrame": coordinates(app.frame),
+            "enabled": button.isEnabled, "hittable": button.isHittable,
+            "center": [Double(frame.midX), Double(frame.midY)]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys])
+        guard data.count <= 16 * 1024 else {
+            throw NSError(domain: "EXAgentNativeSmoke", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Native diagnostic metadata exceeds its bound"])
+        }
+        try image.write(to: documents.appendingPathComponent("native-" + phase + ".png"), options: .atomic)
+        try data.write(to: documents.appendingPathComponent("native-" + phase + ".json"), options: .atomic)
+    }
+
     func testAuthenticatedTaskInTheActualApplication() throws {
         continueAfterFailure = false
         let resource = try XCTUnwrap(Bundle(for: NativeTaskTests.self).url(forResource: "NativeFixture", withExtension: "json"))
@@ -64,10 +102,27 @@ final class NativeTaskTests: XCTestCase {
 
         let newConversation = web.buttons["New conversation"].firstMatch
         XCTAssertTrue(newConversation.waitForExistence(timeout: 30))
+        let newConversationCount = web.buttons.matching(NSPredicate(
+            format: "label == %@ OR identifier == %@", "New conversation", "New conversation")).count
+        try captureStage("after-login", app: app, web: web, button: newConversation,
+                         matchingButtons: newConversationCount)
         newConversation.tap()
-        let create = web.buttons["Create conversation"].firstMatch
-        XCTAssertTrue(create.waitForExistence(timeout: 15))
-        create.tap()
+        let createMatches = web.buttons.matching(NSPredicate(
+            format: "label == %@ OR identifier == %@", "Create conversation", "Create conversation"))
+        var selectedCreate: XCUIElement?
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            guard web.exists, !web.frame.intersection(app.frame).isEmpty else { return false }
+            let visible = createMatches.allElementsBoundByIndex.filter { self.readyToTap($0, in: app) }
+            guard visible.count == 1 else { return false }
+            selectedCreate = visible[0]
+            return true
+        }, "Expected one named, enabled, hittable Create button fully on screen")
+        let create = try XCTUnwrap(selectedCreate)
+        try captureStage("before-create", app: app, web: web, button: create, matchingButtons: 1)
+        XCTAssertTrue(readyToTap(create, in: app))
+        // Replace the original single gesture with the verified button's center.
+        // Never repeat creation when the first request's state could be unknown.
+        create.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitUntil(timeout: 15) { !create.exists || !create.isHittable }, "The conversation creation dialog did not close")
         let send = web.buttons["Send task"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 10))
