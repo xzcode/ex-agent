@@ -4,9 +4,9 @@
 
 An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**Released development candidate: 1.1.0-rc.1.** M31–M38 is complete within the RC delivery scope. [Download this RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1), review the [release source `5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501) and [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544), or read the [final acceptance record](docs/M31-M38-ACCEPTANCE.md).
+**1.1.0-rc.2 — published development candidate; M39–M41 RC scope complete.** This batch covers M39–M41: task setup, conversation navigation and current-run results. Review the [tested source `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886), [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674) and [M39–M41 acceptance record](docs/M39-M41-ACCEPTANCE.md). [Release and downloads](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2).
 
-Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [milestone plan](docs/M31-M38-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [M39–M41 plan](docs/M39-M41-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
 
 **First run:** [Downloads, installation and model/host setup (中文)](docs/CLIENT-QUICKSTART.md). Controller archives include this guide; native installer users can use the online guide.
 
@@ -21,25 +21,41 @@ Desktop applications bundle EX Agent's local service and interface; Web and mobi
 | Android | Independent application; debug APK | HTTPS connection to an EX Agent service |
 | iOS | Independent application; Simulator app and unsigned device archive | HTTPS connection to an EX Agent service; device installation requires Apple signing |
 
-The workbench includes session search, model/profile/environment selection, task transcripts, tool activity, exact-action approval, session naming and archiving, light/dark themes, Chinese/English, keyboard navigation and phone layouts. Devices connected to the same service share its durable sessions and events. Each desktop instance owns its local loopback service and private state; its temporary address is not a phone endpoint, and separate services do not merge their sessions. A missing network acknowledgement remains unresolved until the original request can be checked; the interface does not silently submit it again.
+The workbench provides task transcripts, tool activity, exact-action approval, session search, naming and archiving, light/dark themes, Chinese/English, keyboard navigation and phone layouts. Devices connected to the same service share its durable sessions and events. Each desktop instance owns its local loopback service and private state; its temporary address is not a phone endpoint, and separate services do not merge their sessions.
 
 A fresh desktop installation starts an explicitly labeled offline model. Send `/chain` to execute the real local tool feedback loop and obtain 600. Actual model connections are configured by the host, with credentials outside the project. The UI selects permitted connections; it does not store model API keys or invent an available model.
 
-The [published RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) contains the five controller targets and seven client artifact groups: four desktop targets, Web, Android and iOS. Native acceptance completed authenticated tasks inside the installed applications; the four desktop targets also verified actual Markdown downloads. Original browser/native screenshots, manifests and checksums are attached to the release. All required results and artifacts are bound to 5849e7fd11ce7db007b87413b576a47227338501.
+The same-source verify job in [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674) passed 235 Rust tests, 32 frontend tests, 11 real-service browser flows and validation of 12 original PNG captures. The delivery matrix covers five controller targets and seven client groups: four desktop targets, Web, Android and iOS. Native application, controller and public-package verification: **passed on the same release source; all 71 public assets downloaded and verified**. Exact platform evidence and release status are recorded in [M39–M41 acceptance](docs/M39-M41-ACCEPTANCE.md).
 
-The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native tests exercise the real engine and tools but do not certify this candidate against a live provider. Android uses a debug signing certificate; iOS provides a Simulator app and an unsigned device archive, without a signed IPA or TestFlight distribution; macOS packages are not notarized. Mobile acceptance used emulators/simulators. Physical-device validation, production signing and app-store publication have not been completed for this RC. See [release gates and platform limits](docs/RELEASE.md).
+The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native tasks use the real engine and tools; model responses come from the built-in mock or local protocol fixtures. Android distribution uses a debug signing certificate; iOS provides a Simulator app and an unsigned device archive, without a signed IPA or TestFlight distribution; macOS packages are not notarized. Emulator/simulator acceptance, physical-device validation, production signing and app-store publication remain separate results. See [release gates and platform limits](docs/RELEASE.md).
+
+## Start, find and review tasks
+
+1. **Write the task first.** On the home screen, enter a draft before creating a conversation. Send opens the model, task type and environment confirmation; Create and send submits once after the new conversation is confirmed. Closing that confirmation or changing conversations preserves the draft and prevents a late create response from sending it. Creating an empty conversation remains available.
+2. **Keep the right context and find the right conversation.** New conversations prefer the selected conversation's model/profile/environment, then the most recently created configuration in this browser origin. Workspaces use actual paths and Workers use their IDs. The model control creates another conversation and copies its draft; existing bindings stay fixed. Pin frequent conversations, search the loaded list, and use a status shortcut to open the current approval, activity, result or outcome.
+3. **Review the current task.** Results use the service's current run identity for the answer, tool cards and execution stage. Actual path/command and result summaries stay compact, while complete arguments and output remain expandable. Technical IDs are folded into details. Task history stays on the service; the conversation displays the currently loaded records.
+
+Pins and remembered settings belong to this browser origin and do not synchronize between devices; desktop instances use a changing local address, so these preferences may reset after a restart. Activity hints apply to this page visit. The [client guide](docs/CLIENTS.md) explains history loading, task status and recovery.
+
+If a submission acknowledgement is lost, the interface keeps the original request and checks its receipt without submitting it again.
 
 ## Interface previews
 
-Original captures of EX Agent's actual Web client on desktop and phone viewports, using the real service and deterministic test tasks. These are browser previews; native installation acceptance is recorded separately in each release manifest. [Capture hashes and source identity](docs/screenshots/manifest.json).
+Original captures of EX Agent's actual Web client on desktop and phone viewports, using the real service and deterministic test tasks. Native installation acceptance is recorded separately in each release manifest. [Capture hashes and source identity](docs/screenshots/manifest.json). Screenshot/source synchronization: **all nine selected originals match this release source and the capture manifest**.
+
+![EX Agent task draft and execution-context confirmation](docs/screenshots/ex-agent-desktop-draft-confirmation-en-light.png)
 
 ![EX Agent desktop workbench, Chinese dark theme](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
 
-[Phone conversation](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+![EX Agent pinned conversations on a phone viewport](docs/screenshots/ex-agent-mobile-pinned-sessions-zh-light.png)
 
-Native application captures from the same release source: [macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png). Mobile captures use the Android emulator and iOS simulator; the macOS capture is from the CI runner.
+[Current-task results](docs/screenshots/ex-agent-desktop-current-run-results-en-light.png) · [Phone conversation](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+
+Native application captures: [macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png). Mobile captures use the Android emulator and iOS simulator; the macOS capture is from the CI runner.
 
 ## Shared engine and historical evidence
+
+M31–M38 completed its RC delivery scope in [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1), published on 2026-12-20 (Asia/Shanghai). Its [acceptance record](docs/M31-M38-ACCEPTANCE.md) remains historical evidence; the current M39–M41 candidate uses its own tested source and platform results.
 
 M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's optional API integration share the same Runtime. SQLite recovery, exact-action approvals and independent task verification cover file and process operations. M01–M10 remain standalone and unchanged.
 
@@ -153,7 +169,7 @@ Use `--profile office` for `office_write_report` and `office_write_csv`. Explici
 ## Architecture and roadmap
 
 - [Architecture design (中文)](docs/ARCHITECTURE.md)
-- [Engine roadmap M11–M30 (中文)](docs/ENGINE_ROADMAP.md)
+- [Engine and client roadmap M11–M41 (中文)](docs/ENGINE_ROADMAP.md)
 - [Learning and project roadmap](ROADMAP.md)
 
 ## Learning series

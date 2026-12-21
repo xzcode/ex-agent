@@ -4,9 +4,9 @@
 
 具有独立桌面、Web、Android 和 iOS 客户端的 Agent 应用，底层使用自主实现的 Rust 执行引擎。
 
-**已发布开发候选版：1.1.0-rc.1。** M31–M38 的 RC 交付范围已完成。[下载本次 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1)、查看 [发布源码 `5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501)、[CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544)及 [最终验收记录](docs/M31-M38-ACCEPTANCE.md)。
+**1.1.0-rc.2：已公开发布的开发候选版。** 本批范围为 M39–M41：任务入口、会话导航与本轮结果。查看[被测源码 `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886)、[CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)及 [M39–M41 验收记录](docs/M39-M41-ACCEPTANCE.md)。[发行与下载](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2)。
 
-桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[阶段计划](docs/M31-M38-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
+桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[M39–M41 计划](docs/M39-M41-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
 
 首次使用请先看[下载、安装与模型／宿主配置](docs/CLIENT-QUICKSTART.md)。控制器压缩包包含该指南；原生安装器用户可查阅在线指南。
 
@@ -21,25 +21,41 @@
 | Android | 独立应用及 debug APK | 通过 HTTPS 连接 EX Agent 服务 |
 | iOS | 独立应用、Simulator 应用及未签名设备归档 | 通过 HTTPS 连接服务；真机安装需要 Apple 签名 |
 
-工作台提供会话搜索、模型／Profile／环境选择、任务对话、工具活动、确切动作审批、命名与归档、明暗主题、中英文、键盘操作及手机布局。连接同一服务的设备共享持久会话和事件。桌面实例拥有自己的本机 loopback 服务和私有状态，其动态地址不是手机宿主地址，不同独立服务不会自动合并会话；网络提交回执未知时保留原请求，查询确认后再继续，不自动重发。
+工作台提供任务对话、工具活动、确切动作审批、会话搜索、命名与归档、明暗主题、中英文、键盘操作及手机布局。连接同一服务的设备共享持久会话和事件。桌面实例拥有自己的本机 loopback 服务和私有状态，其动态地址不是手机宿主地址，不同独立服务不会自动合并会话。
 
 桌面首次启动使用明确标注的离线模型，发送 `/chain` 可实际运行工具反馈链并得到 600。真实模型由宿主配置，凭据放在项目之外；界面选择服务允许的连接，不在浏览器保存模型 API Key。
 
-[本次已发布 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) 包含同一源码的五平台控制器与七类客户端产物：四种桌面目标、Web、Android 和 iOS。原生验收已在安装的应用内完成认证和实际任务，四个桌面目标还核对了实际 Markdown 下载。发行附件提供原始浏览器／原生截图、清单与校验和，全部必需结果和产物共同绑定 5849e7fd11ce7db007b87413b576a47227338501。
+同源码 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674) 的 verify 已通过：235 项 Rust 测试、32 项前端测试、11 条真实服务浏览器流程，以及 12 张原始 PNG 核验。交付矩阵覆盖五平台控制器与七类客户端产物：四种桌面目标、Web、Android 和 iOS。原生应用、控制器与公开产物核验：**同一发布源码全部通过，71 个公开附件已重新下载并复核**。各平台证据和实际发行结果集中记录在 [M39–M41 验收](docs/M39-M41-ACCEPTANCE.md)。
 
-[当前真实模型验收](docs/LIVE-ACCEPTANCE.json)仍为 **pending**。确定性浏览器／原生测试实际运行引擎和工具，不能替代当前候选版的真实模型验收。本次 Android 为 debug 签名 APK；iOS 提供 Simulator 应用和未签名设备归档，不提供已签名 IPA 或 TestFlight；macOS 包尚未公证。手机任务在模拟器验收，物理手机、生产签名与应用商店发行未由本次 RC 完成。详见[发布门禁与平台范围](docs/RELEASE.md)。
+[当前真实模型验收](docs/LIVE-ACCEPTANCE.json)仍为 **pending**。确定性浏览器／原生任务实际运行引擎和工具，模型响应来自内置 mock 或本机协议 fixture。Android 交付使用 debug 签名 APK；iOS 提供 Simulator 应用和未签名设备归档，不提供已签名 IPA 或 TestFlight；macOS 包尚未公证。模拟器验收、物理设备验证、生产签名与商店发行分别记录。详见[发布门禁与平台范围](docs/RELEASE.md)。
+
+## 开始、查找和查看任务
+
+1. **先写任务，再确认执行环境。** 首页可直接输入草稿，点击发送后确认模型、任务类型和环境，再创建并发送一次。取消确认或切换会话会保留草稿，迟到的创建响应不会误发任务。也可先创建空会话，再填写任务。
+2. **沿用正确上下文，找到需要处理的会话。** 新会话优先沿用当前会话的模型、类型和环境；未选会话时采用本浏览器来源最近成功创建的配置。工作区按真实路径、Worker 按真实 ID 校验。模型入口创建另一会话并复制草稿，原有绑定保持固定。常用会话可以置顶，状态入口会读取最新状态，再打开待审动作、执行活动、本轮结果或原因。
+3. **只汇总本轮结果。** 最终回答、工具卡片和执行阶段使用服务提供的当前运行身份。卡片按实际参数与返回值展示路径／命令及结果摘要，完整参数和输出仍可展开；技术编号收在详情中。历史记录保留在服务端，对话页展示当前已加载范围。
+
+置顶与默认设置属于当前浏览器来源，不跨设备同步；桌面实例使用动态本机地址，因此重启后这些偏好可能重置。新动态提示适用于本次页面访问。历史加载、任务状态和恢复操作见[客户端指南](docs/CLIENTS.md)。
+
+如果发送后的网络确认丢失，界面会保留原请求并查询回执，不会自动重复发送任务。
 
 ## 实际界面
 
-以下为 EX Agent 自有 Web 客户端连接真实服务的原始截图，分别使用桌面与手机视口和确定性测试任务。原生安装验收另外记录在每个发行清单中。[截图摘要与源码身份](docs/screenshots/manifest.json)。
+以下为 EX Agent 自有 Web 客户端连接真实服务的原始截图，使用桌面与手机视口和确定性测试任务。原生安装验收另外记录在各发行清单中。[截图摘要与源码身份](docs/screenshots/manifest.json)。截图与源码核对：**九张精选原图均匹配本次发布源码及截图清单**。
+
+![EX Agent 草稿与执行上下文确认](docs/screenshots/ex-agent-desktop-draft-confirmation-en-light.png)
 
 ![EX Agent 桌面工作台，中文深色主题](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
 
-[手机对话界面](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [手机确切动作审批](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+![EX Agent 手机会话置顶与状态入口](docs/screenshots/ex-agent-mobile-pinned-sessions-zh-light.png)
 
-同一发布源码的原生应用截图：[macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png)。手机原图来自 Android Emulator 与 iOS Simulator，macOS 原图来自 CI 运行环境。
+[本轮结果](docs/screenshots/ex-agent-desktop-current-run-results-en-light.png) · [手机对话界面](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [手机确切动作审批](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+
+原生应用截图：[macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png)。手机原图来自 Android Emulator 与 iOS Simulator，macOS 原图来自 CI 运行环境。
 
 ## 共用引擎与历史记录
+
+M31–M38 的 RC 交付范围随 [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) 于 2026-12-20（Asia/Shanghai）完成发布。[原验收记录](docs/M31-M38-ACCEPTANCE.md) 保留为历史证据；本批 M39–M41 使用自己的被测源码和平台结果。
 
 M11–M30 在包含 20 个 crate 的 Rust 工作区实现。本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API，以及 EX Pilot 的可选公共 API 接入共用同一 Runtime。原 M01–M10 教学项目保持独立。
 
@@ -154,7 +170,7 @@ cargo test --workspace --locked
 
 ## 文档与教学项目
 
-- [引擎使用指南](docs/ENGINE_GUIDE.md)、[架构](docs/ARCHITECTURE.md)、[M11–M30 路线](docs/ENGINE_ROADMAP.md)
+- [引擎使用指南](docs/ENGINE_GUIDE.md)、[架构](docs/ARCHITECTURE.md)、[M11–M41 引擎与客户端路线](docs/ENGINE_ROADMAP.md)
 - [API 与 SDK](docs/api.md)、[Worker](docs/workers.md)、[子 Agent 调度](docs/scheduler.md)
 - [M26–M30 验收与限制](docs/M26-M30-ACCEPTANCE.md)、[构建与发布门禁](docs/RELEASE.md)
 - [本地执行](docs/local-execution.md)、[MCP](docs/mcp.md)、[Profile 与产物验证](docs/profiles.md)

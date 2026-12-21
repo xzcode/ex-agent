@@ -2,7 +2,9 @@
 
 历史基线：M11–M30 工程实现已落地，v1.0.0 对应源码的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 独立真实验收全部通过。历史证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)，其中记录本机完整工程测试 229 项、真实模型、EX Pilot 跨语言联调和各平台构建结果。M11–M25 验收记录同样作为历史保留。
 
-当前阶段：M31–M38 独立客户端的 **RC 交付范围已完成**，版本 **1.1.0-rc.1** 已于 2026-12-20（Asia/Shanghai）公开发布。发布源码为 [`5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501)，同源码工程、平台产物和原生任务见 [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544)及 [M31–M38 验收记录](M31-M38-ACCEPTANCE.md)，下载见 [本次 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1)。当前 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json) 仍为 `pending`；历史 v1.0.0 的真实模型结果不用于放行当前源码的稳定版。稳定发布仍须满足 [发布门禁](RELEASE.md)。
+当前阶段：**M39–M41 任务使用体验，1.1.0-rc.2**。RC 交付状态：**已完成**。被测源码为 [`e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886)，对应 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)；同提交 verify 已通过 235 项 Rust 测试、32 项前端测试、11 条真实服务浏览器流程及 12 张原始 PNG 核验。原生应用、控制器和公开附件的实际结果见 [M39–M41 验收](M39-M41-ACCEPTANCE.md)。发行结果：已公开发布的开发候选版，[发行与下载](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2)。
+
+历史客户端基线：M31–M38 的 RC 交付范围随 **1.1.0-rc.1** 于 2026-12-20（Asia/Shanghai）完成公开发布；来源为 [`5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501)，见 [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544)、[M31–M38 验收](M31-M38-ACCEPTANCE.md)与[历史 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1)。该历史结果不替代 rc.2 验收。当前 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json) 仍为 pending，稳定版继续受[发布门禁](RELEASE.md)约束。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
@@ -79,6 +81,18 @@ M11 的目的不是追求 crate 数量，而是形成可依赖、可测试、可
 客户端实现不改变执行边界：Web、Android 和 iOS 连接同一个已配置的 HTTPS 服务时共享其会话；桌面自有的临时 loopback 服务只服务本机，不自动与其他独立服务合并数据。手机任务由所连宿主或 Worker 执行，macOS／Windows 的受限文件与进程操作仍使用已配置的 Linux Worker，Linux 本地执行仍须满足隔离能力。当前 Android 为 debug APK，iOS 为 Simulator 应用和未签名设备 archive，macOS 包未公证；物理手机、生产签名和商店发行未由本次 RC 完成。确定性任务验证了实际服务链路，不替代当前源码仍为 pending 的真实模型验收。安装与模型／宿主设置见 [快速开始](CLIENT-QUICKSTART.md)，该指南同时包含在控制器压缩包中。
 
 
-## E6：任务入口、导航与本轮结果（M39–M41，进行中）
+## E6：任务入口、导航与本轮结果（M39–M41）
 
-**1.1.0-rc.2** 在已发布的独立客户端上继续改善常用操作。M39 提供先写任务再确认执行上下文；M40 提供置顶、状态计数和审批／活动／结果快捷入口；M41 通过持久 run identity 修正旧报告混入、连续重启 admission gap，并让 UI 只汇总本轮结果。详细实现与验收门槛见 [M39–M41 计划](M39-M41-PLAN.md)。历史 M31–M38 结果不替代本版验证。
+**1.1.0-rc.2** 复用既有 Runtime、宿主 catalog、持久会话与审批 API，改进共用工作台的三条日常流程。RC 范围状态：**已完成**。本批计划与实际验收分别见 [M39–M41 计划](M39-M41-PLAN.md)和[验收记录](M39-M41-ACCEPTANCE.md)。
+
+| 里程碑 | 实现范围 | 身份及验收约束 |
+| --- | --- | --- |
+| M39 | 草稿先写、上下文确认、创建并发送；当前会话配置优先、最近成功配置回退；模型入口复制草稿 | 真实路径／Worker ID 通过 catalog 校验；创建确认后仍需身份、选择和草稿一致才提交一次；迟到响应不抢选择、不误发 |
+| M40 | 来源内置顶与取消置顶、已加载会话计数、状态入口、本次访问的新动态基线 | 不向权限或会话元数据写入偏好；状态入口先读最新会话再审阅准确动作；浏览器、手机及短屏布局有原始截图 |
+| M41 | SessionView.run_id、清除上一轮报告、本轮投影与真实阶段、摘要及折叠诊断；receipt 同步 epoch；连续重启恢复 | 当前报告必须匹配 session/run；旧 GET 不得覆盖新 admission；清理未确认不能宣布本轮完成；unknown 不重放 |
+
+已确认的同提交 verify 包含完整 Rust workspace、前端投影测试及 11 条真实服务浏览器流程。新增实际流程覆盖草稿确认、模型／环境沿用、取消置顶的刷新保持、确切审批导航、两轮结果隔离及迟到旧响应。完整控制器、原生安装和发行门禁使用同一源码，完成结果在验收记录中单列。
+
+任务阶段优先采用服务状态，再结合当前运行事件；统计使用匹配报告，未完整提供的用量保持未知。工具数是已加载调用数；历史事件保留在执行服务，界面按已加载范围展示。来源内偏好不等于跨设备任务状态：固定 HTTPS 来源可在同一浏览器中沿用，桌面动态端口不承诺跨重启保存，新动态基线在刷新后重建。
+
+当前 live 记录、生产签名、公证和商店发行继续单独验证。本批只说明 M39–M41 的 RC 交付范围，不追加新的里程碑或把历史平台／模型证据套用到新源码。
