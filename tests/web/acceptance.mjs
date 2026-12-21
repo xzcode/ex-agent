@@ -154,7 +154,14 @@ async function main() {
     await page.getByTestId('prompt').fill(text);
     await page.getByTestId('send-task').click();
     const state=await poll(()=>api(page.context(),'/api/v1/sessions/'+id),x=>x.status===200&&x.value.state===terminal&&x.value.request_id!==before.value.request_id,'New task did not reach '+terminal);
-    await page.waitForFunction(text=>document.querySelector('[data-testid="transcript"]').textContent.includes(text),text);
+    // The API can finish before the browser's next authoritative poll. Wait for
+    // the selected conversation's rendered state before testing its controls.
+    await page.waitForFunction(({id,text,terminal})=>
+      new URLSearchParams(location.hash.slice(1)).get('session')===id&&
+      document.querySelector('[data-testid="transcript"]')?.textContent.includes(text)&&
+      document.querySelector('#task-pill .state-'+terminal)&&
+      document.querySelector('[data-testid="'+(terminal==='running'?'stop-task':'send-task')+'"]'),
+    {id,text,terminal});
     return state.value;
   }
   async function screenshot(page,file,language,theme) {
