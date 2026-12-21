@@ -18,6 +18,7 @@ REQUIRED_BROWSER_CASES = {
     "metadata-and-archive", "exact-action-approval", "lost-response-receipt",
     "mobile-and-keyboard-layout", "pagination-and-stale-modal",
     "draft-first-and-context", "pinned-session-navigation", "current-run-results",
+    "environment-group-navigation", "current-run-changes",
 }
 
 

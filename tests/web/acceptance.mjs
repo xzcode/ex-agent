@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','current-run-results','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
   const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
@@ -24,11 +24,14 @@ async function main() {
   const writeReport=()=>fs.writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
   await writeReport();
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'ex-agent-web-'));await fs.chmod(temp,0o700);
-  const privateDir=path.join(temp,'private'),workspace=path.join(temp,'workspace'),workerWorkspace=path.join(temp,'worker-workspace');
+  const privateDir=path.join(temp,'private'),workspace=path.join(temp,'workspace'),workerWorkspace=path.join(temp,'worker-workspace'),secondWorkspace=path.join(temp,'another-project','workspace');
   await fs.mkdir(privateDir,{mode:0o700});await fs.mkdir(workspace,{mode:0o700});await fs.mkdir(workerWorkspace,{mode:0o700});
-  const workspacePath=await fs.realpath(workspace);
+  await fs.mkdir(secondWorkspace,{recursive:true,mode:0o700});
+  const workspacePath=await fs.realpath(workspace),secondWorkspacePath=await fs.realpath(secondWorkspace);
   const approvedContent='EX Agent browser approved this exact file.\nUnicode: 中文内容。\n';
   const deniedContent='This content must never be written.\n';
+  const diffPrompt='Preview updates to approved.txt without changing the file.';
+  const proposedContent='EX Agent reviewed this proposed update.\nUnicode: 中文内容。\nPreview only; no filesystem write.\n';
   const staleApprovalContent='This write must await its own conversation review.\n';
   let browser,service,worker,fixture;let serviceLog='',workerLog='';const pageErrors=[];
   let desktop,other,mobile,mobileContext,mainSession,codingSession;
@@ -44,9 +47,9 @@ async function main() {
     try{await body();item.result='passed';item.elapsed_ms=Date.now()-started;await writeReport();console.log('PASS '+name);}
     catch(error){item.result='failed';item.error=cleanError(error);item.elapsed_ms=Date.now()-started;throw error;}
   }
-  function sse(text,tool=null) {
-    const delta=tool?{role:'assistant',tool_calls:[{index:0,id:'call-'+tool.path,type:'function',function:{name:'file_write',arguments:JSON.stringify(tool)}}]}:{role:'assistant',content:text};
+  function sse(text,tool=null,toolName='file_write') {
     const id='fixture-'+randomBytes(6).toString('hex');
+    const delta=tool?{role:'assistant',tool_calls:[{index:0,id:'call-'+id,type:'function',function:{name:toolName,arguments:JSON.stringify(tool)}}]}:{role:'assistant',content:text};
     return [
       {id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason:null}]},
       {id,object:'chat.completion.chunk',choices:[{index:0,delta:{},finish_reason:tool?'tool_calls':'stop'}]},
@@ -113,12 +116,38 @@ async function main() {
     await poll(()=>api(page.context(),'/api/v1/sessions/'+id),x=>x.status===200&&x.value.state==='idle','New session is not ready');
     return id;
   }
-  async function selectConversation(page,id) {
+  async function sessionRow(page,id) {
     if((await page.viewportSize()).width<=760&&!(await page.locator('.shell').evaluate(node=>node.classList.contains('navigation-open'))))await page.getByTestId('open-navigation').click();
+    if((await page.viewportSize()).width>760&&!(await page.locator('#session-search').isVisible()))await page.getByTestId('toggle-navigation').click();
     const item=page.locator('[data-testid="session-item"][data-session="'+id+'"]');
-    await item.waitFor({state:'visible'});await item.click();
+    if(!(await item.isVisible())){await page.getByTestId('environment-menu').click();await page.getByTestId('expand-groups').click();}
+    await item.waitFor({state:'visible'});return item;
+  }
+  async function selectConversation(page,id,{waitForComposer=true}={}) {
+    await (await sessionRow(page,id)).click();
     await page.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,id);
-    await poll(()=>page.getByTestId('prompt').isEnabled(),Boolean,'Composer did not become available');
+    if(waitForComposer)await poll(()=>page.getByTestId('prompt').isEnabled(),Boolean,'Composer did not become available');
+  }
+  async function draftHome(page,{waitForComposer=true}={}) {
+    if((await page.viewportSize()).width<=760&&!(await page.locator('.shell').evaluate(node=>node.classList.contains('navigation-open'))))await page.getByTestId('open-navigation').click();
+    if((await page.viewportSize()).width>760&&!(await page.locator('#session-search').isVisible()))await page.getByTestId('toggle-navigation').click();
+    await page.getByTestId('new-session-sidebar').click();
+    await page.waitForFunction(()=>!new URLSearchParams(location.hash.slice(1)).get('session')&&!document.querySelector('#modal').open);
+    if(waitForComposer)await poll(()=>page.getByTestId('prompt').isEnabled(),Boolean,'The new-task draft composer did not become available');
+  }
+  function byAttribute(page,testId,attribute,value) {
+    const escaped=String(value).replaceAll('\\','\\\\').replaceAll('"','\\"');
+    return page.locator('[data-testid="'+testId+'"]['+attribute+'="'+escaped+'"]');
+  }
+  const choice=(page,value)=>byAttribute(page,'composer-option','data-value',value);
+  async function pickContext(page,control,value,search) {
+    const draft=await page.getByTestId('prompt').inputValue();
+    await page.getByTestId(control).click();
+    assert.equal(await page.locator('#modal').getAttribute('data-kind'),'composer-picker');
+    if(search!==undefined)await page.getByTestId('composer-picker-search').fill(search);
+    await choice(page,value).click();
+    await page.waitForFunction(()=>!document.querySelector('#modal').open);
+    assert.equal(await page.getByTestId('prompt').inputValue(),draft,'Choosing task context changed the draft');
   }
   async function prompt(page,id,text,terminal='completed') {
     const before=await api(page.context(),'/api/v1/sessions/'+id);assert.equal(before.status,200);
@@ -162,13 +191,13 @@ async function main() {
       let lastUser=-1;for(let i=0;i<messages.length;i++)if(messages[i].role==='user')lastUser=i;
       const text=String(messages[lastUser]?.content??'');
       const finished=messages.slice(lastUser+1).some(message=>message.role==='tool');
-      const denial=text.includes('DENY_FIXTURE'),staleApproval=text.includes('STALE_APPROVAL_FIXTURE');
-      const content=finished?sse(denial?'The write was denied.':'Created the exact approved file.'):sse('',{path:denial?'denied.txt':staleApproval?'stale-approval.txt':'approved.txt',content:denial?deniedContent:staleApproval?staleApprovalContent:approvedContent});
+      const denial=text.includes('DENY_FIXTURE'),staleApproval=text.includes('STALE_APPROVAL_FIXTURE'),diffPreview=text===diffPrompt;
+      const content=diffPreview?(finished?sse('The proposed update is ready for review. No file was changed.'):sse('',{path:'approved.txt',new_content:proposedContent},'file_diff')):finished?sse(denial?'The write was denied.':'Created the exact approved file.'):sse('',{path:denial?'denied.txt':staleApproval?'stale-approval.txt':'approved.txt',content:denial?deniedContent:staleApproval?staleApprovalContent:approvedContent});
       res.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':Buffer.byteLength(content),'Connection':'close'});res.end(content);
     });
     fixture.listen(0,'127.0.0.1');await once(fixture,'listening');const fixturePort=fixture.address().port;
     const workerConfig=path.join(privateDir,'worker.json');
-    await fs.writeFile(workerConfig,JSON.stringify({worker_id:'browser-worker',workspace:await fs.realpath(workerWorkspace),state_dir:path.join(privateDir,'worker-state'),allowed_tools:['file_read','file_write'],readonly_runtime_paths:[]}),{mode:0o600});
+    await fs.writeFile(workerConfig,JSON.stringify({worker_id:'browser-worker',workspace:await fs.realpath(workerWorkspace),state_dir:path.join(privateDir,'worker-state'),allowed_tools:['file_read','file_write','file_diff'],readonly_runtime_paths:[]}),{mode:0o600});
     const workerBinary=process.env.EX_AGENT_WORKER_BINARY??path.join(root,'target/debug',process.platform==='win32'?'ex-agent-worker.exe':'ex-agent-worker');
     let workerError,workerReady,workerOutput='';
     worker=spawn(workerBinary,['--config',workerConfig,'--listen','127.0.0.1:0','--token-env','EX_AGENT_TEST_WORKER_TOKEN'],{cwd:root,env:{...process.env,EX_AGENT_TEST_WORKER_TOKEN:workerToken},stdio:['ignore','pipe','pipe']});
@@ -187,10 +216,10 @@ async function main() {
     assert.match(workerReady.listening,/^127\.0\.0\.1:[1-9]\d*$/);assert.equal(workerReady.worker_id,'browser-worker');
     report.worker_fixture={real_process:true,worker_id:workerReady.worker_id,environment_id:workerReady.environment_id,process_isolation:workerReady.process_isolation};
     const port=await unusedPort();base='http://127.0.0.1:'+port;
-    const modelConfig=`default_connection = "mock"\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
+    const modelConfig=`default_connection = "mock"\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write","file_diff"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
     await fs.writeFile(path.join(privateDir,'models.toml'),modelConfig,{mode:0o600});
     const quoted=value=>JSON.stringify(value.replaceAll('\\','/'));
-    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture"]\nallowed_workspaces = [${quoted(workspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
+    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture"]\nallowed_workspaces = [${quoted(workspacePath)},${quoted(secondWorkspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
     const configPath=path.join(privateDir,'service.toml');await fs.writeFile(configPath,serviceConfig,{mode:0o600});
     const binary=process.env.EX_AGENT_SERVICE_BINARY??path.join(root,'target/debug',process.platform==='win32'?'ex-agent-service.exe':'ex-agent-service');
     service=spawn(binary,['--config',configPath],{cwd:root,env:{...process.env,EX_AGENT_TEST_SERVICE_TOKEN:token,EX_AGENT_TEST_WORKER_TOKEN:workerToken},stdio:['ignore','pipe','pipe']});
@@ -224,26 +253,32 @@ async function main() {
       try{
         assert.equal(selectedSession(desktop),null);
         await desktop.getByTestId('prompt').fill('/chain');
-        await desktop.getByTestId('send-task').click();
-        assert.ok((await desktop.getByTestId('task-preview').innerText()).includes('/chain'));
-        assert.equal(observed.requests.length,0,'Opening task configuration must not create or run a session');
+        await desktop.getByTestId('model-control').click();
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'composer-picker');
+        await desktop.getByTestId('composer-picker-search').fill('mock');
+        await choice(desktop,'mock').waitFor({state:'visible'});
+        assert.equal(observed.requests.length,0,'Opening inline configuration must not create or run a session');
+        await screenshot(desktop,'ex-agent-desktop-inline-picker-en-light.png','en','light');
         await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
-        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain','Cancelling configuration lost the new-task draft');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain','Closing inline configuration lost the new-task draft');
         assert.equal(observed.requests.length,0);
+        await pickContext(desktop,'model-control','mock','mock');
+        await pickContext(desktop,'composer-profile','coding');
+        await pickContext(desktop,'composer-environment','workspace:'+secondWorkspacePath,secondWorkspacePath);
+        await pickContext(desktop,'composer-environment','worker:browser','browser');
+        await pickContext(desktop,'composer-profile','basic');
+        await pickContext(desktop,'composer-environment','none');
+        assert.equal(observed.requests.length,0,'Selecting draft context issued an execution request');
         await desktop.getByTestId('send-task').click();
-        await desktop.getByTestId('session-model').selectOption('mock');
-        await desktop.getByTestId('session-profile').selectOption('basic');
-        await desktop.getByTestId('session-environment').selectOption('none');
-        await screenshot(desktop,'ex-agent-desktop-draft-confirmation-en-light.png','en','light');
-        await desktop.getByTestId('create-session').click();
         const draftSession=await createdSession(desktop,null);
-        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+draftSession),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'Confirmed draft did not complete')).value;
+        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+draftSession),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'Directly submitted home draft did not complete')).value;
         await desktop.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('600'));
         const creates=observed.requests.filter(request=>request.path==='/api/v1/sessions');
         const runs=observed.requests.filter(request=>request.path.endsWith('/runs'));
-        assert.equal(creates.length,1,'Confirming one draft created more than one session');
-        assert.equal(runs.length,1,'Confirming one draft sent more than one task');
+        assert.equal(creates.length,1,'Sending one home draft created more than one session');
+        assert.equal(runs.length,1,'Sending one home draft sent more than one task');
         assert.equal(creates[0].body.id,draftSession);assert.equal(runs[0].path,'/api/v1/sessions/'+draftSession+'/runs');
+        assert.deepEqual(await sessionConfig(context,draftSession),{id:draftSession,connection:'mock',profile:'basic',workspace:null,worker:null});
         assert.equal(runs[0].body.prompt,'/chain');assert.equal(completed.request_id,runs[0].body.request_id);
         const receipt=(await api(context,'/api/v1/sessions/'+draftSession+'/requests/'+completed.request_id)).value;
         assert.equal(receipt.admitted,true);assert.equal(receipt.prompt,'/chain');
@@ -285,13 +320,13 @@ async function main() {
         await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
         assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,1,'An explicit Create path sent a task without Send');
 
-        // A successful create may arrive after the user has left its confirmation.
-        // The actual service response is delayed, never replaced or replayed.
-        await desktop.goto(base,{waitUntil:'domcontentloaded'});
-        await desktop.getByTestId('prompt').waitFor({state:'visible'});
+        // A successful home submission may create a session after navigation.
+        // Delay the actual response; never replay creation or its task.
+        await draftHome(desktop);
         const abandonedDraft='Keep this draft unsent after switching conversations.';
-        await desktop.getByTestId('prompt').fill(abandonedDraft);await desktop.getByTestId('send-task').click();
-        await desktop.getByTestId('session-model').selectOption('mock');await desktop.getByTestId('session-profile').selectOption('basic');await desktop.getByTestId('session-environment').selectOption('none');
+        await desktop.getByTestId('prompt').fill(abandonedDraft);
+        await pickContext(desktop,'model-control','mock','mock');await pickContext(desktop,'composer-profile','basic');await pickContext(desktop,'composer-environment','none');
+        await sessionRow(desktop,draftSession);
         let heldCreation,releaseCreate,delivered=false;
         const holdCreate=new Promise(resolve=>releaseCreate=resolve),createPath=base+'/api/v1/sessions';
         await desktop.route(createPath,async route=>{
@@ -300,16 +335,15 @@ async function main() {
           await holdCreate;await route.fulfill({response});delivered=true;
         });
         try{
-          await desktop.getByTestId('create-session').click();
+          await desktop.getByTestId('send-task').click();
           await poll(()=>heldCreation,Boolean,'The real service did not receive the delayed session creation');
           assert.equal(heldCreation.status,200);assert.equal(heldCreation.view.state,'idle');
-          await desktop.keyboard.press('Escape');
           await desktop.locator('[data-testid="session-item"][data-session="'+draftSession+'"]').click();
           await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,draftSession);
           releaseCreate();await poll(()=>delivered,Boolean,'Delayed session response was not delivered');
           await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'The selected conversation remained blocked after delayed creation');
           assert.equal(selectedSession(desktop),draftSession,'A late create response stole the selected conversation');
-          assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,1,'Leaving confirmation caused an unintended task submission');
+          assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,1,'Leaving the submitted home draft caused an unintended task submission');
           const abandoned=(await api(context,'/api/v1/sessions/'+heldCreation.config.id)).value;
           assert.equal(abandoned.state,'idle');assert.equal(abandoned.run_id,null);
           await selectConversation(desktop,heldCreation.config.id);
@@ -334,7 +368,6 @@ async function main() {
       assert.ok(exported.startsWith('# ')&&exported.includes('/chain')&&exported.includes('600'),'Browser download did not contain the rendered conversation');
       await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
       await assertLayout(desktop,{composer:true});
-      await screenshot(desktop,'ex-agent-desktop-conversation-en-light.png','en','light');
     });
     await run('two-device-session-sync',async()=>{
       await login(other);await selectConversation(other,mainSession);
@@ -418,6 +451,84 @@ async function main() {
         assert.equal((await api(context,'/api/v1/sessions/'+id+'/requests/'+originalRequest.request_id)).value.prompt,'/chain');
         await desktop.unroute(pattern);
       }
+      for(const [phase,navigation] of [
+        ['submission-receipt','home'],['request-lookup','home'],
+        ['submission-receipt','round-trip'],['request-lookup','round-trip']
+      ]){
+        const id=await createConversation(desktop);
+        const homeDraft='Keep this home draft while awaiting '+phase+'.';
+        const peerDraft='Keep this other conversation draft while awaiting '+phase+'.';
+        let peer;
+        if(navigation==='home'){
+          await draftHome(desktop);await desktop.getByTestId('prompt').fill(homeDraft);
+        }else{
+          peer=await createConversation(desktop);await desktop.getByTestId('prompt').fill(peerDraft);
+        }
+        await selectConversation(desktop,id);
+        const observed=observePosts(desktop),runPath=base+'/api/v1/sessions/'+id+'/runs';
+        let originalRequest,heldReceipt,releaseReceipt,lookupPath,delivered=false,sends=0,lookups=0;
+        const held=new Promise(resolve=>releaseReceipt=resolve);
+        await desktop.route(runPath,async route=>{
+          sends++;originalRequest=route.request().postDataJSON();
+          const response=await route.fetch();assert.equal(response.status(),200);
+          if(phase==='request-lookup'){await route.abort('failed');return;}
+          heldReceipt=await response.json();
+          await held;await route.fulfill({response});delivered=true;
+        });
+        try{
+          await desktop.getByTestId('prompt').fill('/chain');await desktop.getByTestId('send-task').click();
+          if(phase==='request-lookup'){
+            await desktop.getByTestId('uncertain-submission').waitFor({state:'visible'});
+            assert.equal(sends,1);assert.equal(await desktop.getByTestId('prompt').isDisabled(),true);
+            lookupPath=base+'/api/v1/sessions/'+id+'/requests/'+originalRequest.request_id;
+            await desktop.route(lookupPath,async route=>{
+              lookups++;assert.equal(route.request().method(),'GET');
+              const response=await route.fetch();assert.equal(response.status(),200);
+              heldReceipt=await response.json();assert.equal(heldReceipt.admitted,true);
+              await held;await route.fulfill({response});delivered=true;
+            });
+            await desktop.getByTestId('check-receipt').click();
+          }
+          await poll(()=>heldReceipt,Boolean,'The actual '+phase+' response was not captured');
+          assert.equal(heldReceipt.session_id,id);assert.equal(heldReceipt.request_id,originalRequest.request_id);
+          if(navigation==='home'){
+            await draftHome(desktop,{waitForComposer:false});
+            assert.equal(selectedSession(desktop),null);
+            assert.equal(await desktop.getByTestId('prompt').inputValue(),homeDraft);
+          }else{
+            await selectConversation(desktop,peer,{waitForComposer:false});
+            assert.equal(await desktop.getByTestId('prompt').inputValue(),peerDraft);
+            await selectConversation(desktop,id,{waitForComposer:false});
+            assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain');
+          }
+          assert.equal(await desktop.getByTestId('prompt').isDisabled(),true,'The receipt must still be held during the navigation race');
+          releaseReceipt();await poll(()=>delivered,Boolean,'The held '+phase+' response was not delivered');
+          await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,navigation+' during '+phase+' left its composer disabled');
+          if(navigation==='home'){
+            await poll(()=>desktop.getByTestId('send-task').isEnabled(),Boolean,'Returning home during '+phase+' left Send disabled');
+            assert.equal(selectedSession(desktop),null,'The old receipt stole the new-task home');
+            assert.equal(await desktop.getByTestId('prompt').inputValue(),homeDraft,'The old receipt changed the independent home draft');
+            await desktop.getByTestId('prompt').fill(homeDraft+' Still editable.');
+            assert.equal(await desktop.getByTestId('prompt').inputValue(),homeDraft+' Still editable.');
+          }else{
+            assert.equal(selectedSession(desktop),id);
+            await poll(()=>desktop.getByTestId('prompt').inputValue(),value=>value==='','Returning to the admitted conversation retained its consumed prompt');
+            assert.equal(await desktop.getByTestId('send-task').isDisabled(),true,'The consumed prompt remained sendable after reconciliation');
+            const nextDraft='A separate unsent task after '+phase+'.';
+            await desktop.getByTestId('prompt').fill(nextDraft);
+            await selectConversation(desktop,peer);assert.equal(await desktop.getByTestId('prompt').inputValue(),peerDraft);
+            await selectConversation(desktop,id);assert.equal(await desktop.getByTestId('prompt').inputValue(),nextDraft);
+          }
+          const completed=(await poll(()=>api(context,'/api/v1/sessions/'+id),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'The original task did not complete after returning home')).value;
+          assert.equal(completed.request_id,originalRequest.request_id);
+          const receipt=(await api(context,'/api/v1/sessions/'+id+'/requests/'+originalRequest.request_id)).value;
+          assert.equal(receipt.admitted,true);assert.equal(receipt.prompt,'/chain');
+          const events=(await api(context,'/api/v1/sessions/'+id+'/events?after=0&limit=500')).value.events;
+          assert.deepEqual(events.filter(item=>item.event.kind==='user_message').map(item=>item.event.text),['/chain']);
+          assert.equal(sends,1);assert.equal(lookups,phase==='request-lookup'?1:0);
+          assert.deepEqual(observed.requests,[{path:'/api/v1/sessions/'+id+'/runs',body:originalRequest}],'Navigation or receipt reconciliation replayed a submission');
+        }finally{releaseReceipt();await desktop.unroute(runPath);if(lookupPath)await desktop.unroute(lookupPath);observed.stop();}
+      }
     });
     await run('pinned-session-navigation',async()=>{
       const pinnedRow=(page,id)=>page.getByTestId('pinned-sessions').locator('[data-testid="session-row"][data-session="'+id+'"]');
@@ -483,6 +594,53 @@ async function main() {
         assert.equal((await api(context,'/api/v1/sessions/'+mainSession)).value.request_id,beforeMain.request_id,'A stale review changed the other conversation');
         assert.equal(existsSync(path.join(workspace,'stale-approval.txt')),false);
       }finally{actions.stop();}
+    });
+    await run('environment-group-navigation',async()=>{
+      assert.equal(path.basename(workspacePath),path.basename(secondWorkspacePath));
+      const first=await createConversation(desktop,'fixture','coding','workspace:'+workspacePath);
+      const second=await createConversation(desktop,'fixture','coding','workspace:'+secondWorkspacePath);
+      const remote=await createConversation(desktop,'fixture','coding','worker:browser');
+      const row=id=>desktop.locator('[data-testid="session-item"][data-session="'+id+'"]');
+      const group=id=>desktop.getByTestId('environment-group').filter({has:row(id)});
+      await desktop.getByTestId('environment-menu').click();await desktop.getByTestId('expand-groups').click();
+      const keys=[];
+      for(const id of [first,second,remote]){
+        await row(id).waitFor({state:'visible'});assert.equal(await row(id).count(),1);
+        assert.equal(await group(id).count(),1,'A conversation belongs to more than one environment group');
+        const key=await group(id).getAttribute('data-group-key');assert.ok(key);keys.push(key);
+      }
+      assert.equal(new Set(keys).size,3,'Same-basename workspaces or a Worker were merged into the same project');
+      assert.equal((await sessionConfig(context,first)).workspace,workspacePath);
+      assert.equal((await sessionConfig(context,second)).workspace,secondWorkspacePath);
+      assert.equal((await sessionConfig(context,remote)).worker,'browser');
+      const observed=observePosts(desktop);
+      try{
+        await desktop.getByTestId('environment-menu').click();await desktop.getByTestId('collapse-groups').click();
+        await row(second).waitFor({state:'hidden'});
+        await desktop.locator('#session-search').fill(second);
+        await row(second).waitFor({state:'visible'});
+        await row(second).click();
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,second);
+        await desktop.locator('#session-search').fill('');
+        await row(second).waitFor({state:'visible'});
+        assert.equal(await group(second).getAttribute('data-group-key'),keys[1],'Selection opened a different same-name project');
+        await row(first).waitFor({state:'hidden'});
+        // Use the real group's identity rather than its potentially ambiguous basename.
+        const header=byAttribute(desktop,'toggle-environment-group','data-group-key',keys[0]);
+        await header.click();await row(first).waitFor({state:'visible'});
+        await desktop.locator('[data-testid="pin-session"][data-session="'+second+'"]').click();
+        await desktop.getByTestId('pinned-sessions').locator('[data-testid="session-item"][data-session="'+second+'"]').waitFor({state:'visible'});
+        assert.equal(await row(second).count(),1,'Pinning duplicated a project conversation');
+        await desktop.locator('[data-testid="pin-session"][data-session="'+second+'"]').click();
+        assert.equal(await group(second).getAttribute('data-group-key'),keys[1]);
+        await desktop.getByTestId('prompt').fill('Keep this draft in the selected workspace.');
+        await desktop.getByTestId('environment-menu').click();await desktop.getByTestId('expand-groups').click();
+        for(const id of [first,second,remote])await row(id).waitFor({state:'visible'});
+        await selectConversation(desktop,remote);await selectConversation(desktop,second);
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft in the selected workspace.');
+        assert.equal(observed.requests.length,0,'Project navigation or pinning submitted an API mutation');
+        for(const id of [first,second,remote])assert.equal((await api(context,'/api/v1/sessions/'+id)).value.run_id,null);
+      }finally{observed.stop();}
     });
     await run('current-run-results',async()=>{
       const id=await createConversation(desktop),observed=observePosts(desktop);
@@ -559,8 +717,83 @@ async function main() {
         await screenshot(desktop,'ex-agent-desktop-current-run-results-en-light.png','en','light');
       }finally{releaseOld();releaseFresh();await desktop.unroute(readPattern);observed.stop();}
     });
+    await run('current-run-changes',async()=>{
+      const eventPath='/api/v1/sessions/'+codingSession+'/events?after=0&limit=500';
+      const finishedTool=(events,runId,name)=>{
+        const matches=events.filter(item=>item.run_id===runId&&item.event.kind==='tool_finished'&&item.event.result?.name===name);
+        assert.equal(matches.length,1,'Expected one actual '+name+' result for the current run');
+        const result=matches[0].event.result;assert.equal(result.is_error,false);
+        assert.equal(result.output.path,'approved.txt');assert.equal(typeof result.output.diff,'string');assert.ok(result.output.diff.length>0);
+        return result;
+      };
+      const changes=async page=>{
+        if((await page.viewportSize()).width<=760)await page.getByTestId('mobile-results').click();
+        else if(!(await page.locator('#inspector').isVisible()))await page.getByTestId('toggle-inspector').click();
+        await page.locator('[data-action="inspector-tab"][data-tab="changes"]').click();
+      };
+      await selectConversation(desktop,codingSession);
+      const appliedView=(await api(context,'/api/v1/sessions/'+codingSession)).value;
+      const applied=finishedTool((await api(context,eventPath)).value.events,appliedView.run_id,'file_write');
+      await changes(desktop);
+      const appliedRecord=desktop.getByTestId('change-record');await appliedRecord.waitFor({state:'visible'});
+      assert.equal(await appliedRecord.count(),1);assert.equal(await appliedRecord.getAttribute('data-change-kind'),'applied');
+      assert.equal(await appliedRecord.getByTestId('change-diff').textContent(),applied.output.diff);
+      const appliedId=await appliedRecord.getAttribute('data-change-id');assert.ok(appliedId);
+      const previewView=await prompt(desktop,codingSession,diffPrompt);
+      assert.notEqual(previewView.run_id,appliedView.run_id);
+      const before=(await api(context,eventPath)).value;
+      const preview=finishedTool(before.events,previewView.run_id,'file_diff');
+      assert.equal(preview.output.sha256,createHash('sha256').update(approvedContent).digest('hex'));
+      assert.deepEqual(await fs.readFile(path.join(workspace,'approved.txt')),Buffer.from(approvedContent));
+      const observed=observePosts(desktop),mobileObserved=observePosts(mobile);
+      try{
+        await changes(desktop);
+        await desktop.waitForFunction(old=>{
+          const record=document.querySelector('[data-testid="change-record"]');return record&&record.dataset.changeId!==old&&record.dataset.changeKind==='preview';
+        },appliedId);
+        const record=desktop.getByTestId('change-record');assert.equal(await record.count(),1);
+        assert.equal(await record.getByTestId('change-diff').textContent(),preview.output.diff);
+        const changeId=await record.getAttribute('data-change-id');assert.ok(changeId);assert.notEqual(changeId,appliedId);
+        assert.equal(await record.getByTestId('copy-change').getAttribute('data-change-id'),changeId);
+        await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+        await record.getByTestId('copy-change').click();
+        await poll(()=>desktop.evaluate(()=>navigator.clipboard.readText()),value=>value===preview.output.diff,'Copy change did not preserve the exact tool-produced diff');
+        assert.ok((await desktop.getByTestId('transcript').innerText()).includes('Created the exact approved file.'),'The previous file write disappeared from conversation history');
+        await selectConversation(mobile,codingSession);await changes(mobile);
+        const phoneRecord=mobile.getByTestId('change-record');await phoneRecord.waitFor({state:'visible'});
+        assert.equal(await phoneRecord.count(),1);assert.equal(await phoneRecord.getAttribute('data-change-kind'),'preview');
+        assert.equal(await phoneRecord.getByTestId('change-diff').textContent(),preview.output.diff);
+        assert.ok((await mobile.getByTestId('mobile-results').getAttribute('class')??'').split(/\s+/).includes('active'),'Changes lost the phone Results navigation context');
+        assert.deepEqual(await fs.readFile(path.join(workspace,'approved.txt')),Buffer.from(approvedContent),'Reviewing a proposed diff wrote to the workspace');
+        assert.equal((await api(context,eventPath)).value.next_cursor,before.next_cursor,'Viewing changes executed additional tools');
+        assert.equal(observed.requests.length,0);assert.equal(mobileObserved.requests.length,0);
+        await assertLayout(desktop,{composer:true});await assertLayout(mobile);
+        await screenshot(desktop,'ex-agent-desktop-changes-en-light.png','en','light');
+      }finally{observed.stop();mobileObserved.stop();}
+    });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');
+      await desktop.getByTestId('toggle-navigation').click();
+      await desktop.locator('#session-search').waitFor({state:'hidden'});
+      assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft while navigating');
+      await assertLayout(desktop,{composer:true});
+      await desktop.getByTestId('toggle-navigation').click();
+      await desktop.locator('#session-search').waitFor({state:'visible'});
+      if(!(await desktop.locator('#inspector').isVisible()))await desktop.getByTestId('toggle-inspector').click();
+      await desktop.getByTestId('focus-conversation').click();
+      assert.equal(await desktop.getByTestId('focus-conversation').getAttribute('aria-pressed'),'true');
+      await desktop.locator('#session-search').waitFor({state:'hidden'});await desktop.locator('#inspector').waitFor({state:'hidden'});
+      assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft while navigating');
+      await assertLayout(desktop,{composer:true});
+      await desktop.getByTestId('focus-conversation').click();
+      await desktop.locator('#session-search').waitFor({state:'visible'});await desktop.locator('#inspector').waitFor({state:'visible'});
+      const resizer=desktop.getByTestId('resize-inspector');
+      assert.equal(await resizer.getAttribute('role'),'separator');
+      const beforeWidth=await desktop.locator('#inspector').evaluate(node=>node.getBoundingClientRect().width);
+      await resizer.focus();await resizer.press('ArrowLeft');await resizer.press('ArrowLeft');
+      await poll(()=>desktop.locator('#inspector').evaluate(node=>node.getBoundingClientRect().width),width=>width>beforeWidth,'Keyboard resizing did not enlarge the detail pane');
+      await resizer.press('ArrowRight');await resizer.press('ArrowRight');
+      await assertLayout(desktop,{composer:true});
       await desktop.getByTestId('prompt').press('Control+k');
       await desktop.locator('#command-search').fill(codingSession);
       await desktop.locator('#command-search').press('ArrowDown');await desktop.locator('#command-search').press('Enter');

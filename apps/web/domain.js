@@ -20,8 +20,34 @@ export function filterSessions(entries, query, filter) {
     if (filter === 'active' && !isActive(state)) return false;
     if (filter === 'attention' && !needsAttention(state)) return false;
     if (filter === 'finished' && !['completed', 'cancelled'].includes(state)) return false;
-    return !needle || [entry.config?.id, entry.metadata?.title, entry.last_prompt, entry.config?.connection, entry.config?.workspace, entry.config?.profile].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle);
+    return !needle || [entry.config?.id, entry.metadata?.title, entry.last_prompt, entry.config?.connection, entry.config?.workspace, entry.config?.worker, entry.config?.profile].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle);
   });
+}
+
+/** Environment identity is presentation data, not a repository or permission. */
+export function sessionEnvironment(entry) {
+  const config = entry?.config;
+  const unknown = { key: 'unknown', kind: 'unknown', value: null };
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return unknown;
+  if (config.workspace != null && config.worker != null) return unknown;
+  for (const kind of ['workspace', 'worker']) {
+    const value = config[kind];
+    if (value == null) continue;
+    if (typeof value !== 'string' || !value.trim() || /[\u0000-\u001f\u007f]/.test(value)) return unknown;
+    return { key: kind + ':' + value, kind, value };
+  }
+  return Object.hasOwn(config, 'workspace') || Object.hasOwn(config, 'worker')
+    ? { key: 'general', kind: 'general', value: null } : unknown;
+}
+
+export function groupSessionsByEnvironment(entries) {
+  const groups = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const environment = sessionEnvironment(entry);
+    if (!groups.has(environment.key)) groups.set(environment.key, { ...environment, entries: [] });
+    groups.get(environment.key).entries.push(entry);
+  }
+  return [...groups.values()];
 }
 export function validateEventPage(page, sessionId, cursor) {
   if (!page || !Array.isArray(page.events) || typeof page.has_more !== 'boolean' || !Number.isSafeInteger(page.next_cursor)) throw new Error('invalid_event_page');
@@ -139,6 +165,169 @@ function currentRunPhase(view, events, report, runId, tools) {
   }
 }
 
+const changeKinds = { file_write: 'applied', file_patch: 'applied', file_diff: 'preview', git_diff: 'snapshot' };
+
+/** One record per returned tool call. These are never a repository's net diff.
+ * Pass currentRunProjection(...).tools; text and paths remain untrusted text.
+ */
+export function projectChanges(tools) {
+  const changes = [];
+  for (const tool of Array.isArray(tools) ? tools : []) {
+    if (!tool || tool.kind !== 'tool' || tool.status !== 'completed' || !Object.hasOwn(changeKinds, tool.name)
+      || !validRunId(tool.runId) || typeof tool.callId !== 'string' || !tool.callId) continue;
+    const output = tool.output;
+    if (!output || typeof output !== 'object' || Array.isArray(output)) continue;
+    const git = tool.name === 'git_diff';
+    if (git && (output.executed !== true || output.exit_code !== 0 || output.timed_out !== false
+      || output.cancelled !== false || typeof output.output_truncated !== 'boolean')) continue;
+    const text = git ? output.stdout : output.diff;
+    if (typeof text !== 'string') continue;
+    const filePath = git ? null : relativeDisplayPath(output.path);
+    if (!git && filePath === null) continue;
+    const parsed = parseUnifiedDiff(text);
+    const flags = ['output_truncated', 'diff_truncated', 'truncated'];
+    const truncated = flags.some(key => output[key] === true);
+    const malformedFlag = flags.some(key => Object.hasOwn(output, key) && typeof output[key] !== 'boolean');
+    const statsComplete = parsed.complete && !truncated && !malformedFlag;
+    const paths = git ? parsed.paths : [filePath];
+    changes.push({
+      id: JSON.stringify([tool.runId, tool.callId, tool.name]),
+      runId: tool.runId, callId: tool.callId,
+      sequence: Number.isSafeInteger(tool.sequence) && tool.sequence > 0 ? tool.sequence : null,
+      source: tool.name, kind: changeKinds[tool.name],
+      path: paths.length === 1 ? paths[0] : null, paths, text,
+      added: statsComplete ? parsed.added : null,
+      removed: statsComplete ? parsed.removed : null,
+      truncated, statsComplete,
+    });
+  }
+  return changes;
+}
+
+function relativeDisplayPath(value) {
+  if (typeof value !== 'string' || !value || value.length > 4096 || value.startsWith('/')
+    || value.includes('\\') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)
+    || /[\u0000-\u001f\u007f]/.test(value) || value.split('/').some(part => !part || part === '.' || part === '..')) return null;
+  return value;
+}
+
+// Git quotes non-ASCII path bytes as C-style octal escapes by default. Decode
+// only that documented string form; never URL-decode or resolve a host path.
+function diffPathText(value) {
+  if (!value.startsWith('"')) return value;
+  if (!value.endsWith('"')) return null;
+  const bytes = [], encoder = new TextEncoder();
+  const escapes = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '\\': 92, '"': 34 };
+  for (let index = 1; index < value.length - 1;) {
+    const character = String.fromCodePoint(value.codePointAt(index));
+    if (character === '"') return null;
+    if (character !== '\\') { bytes.push(...encoder.encode(character)); index += character.length; continue; }
+    index++;
+    if (index >= value.length - 1) return null;
+    const octal = value.slice(index, -1).match(/^[0-7]{1,3}/)?.[0];
+    if (octal) {
+      const byte = parseInt(octal, 8);
+      if (byte > 255) return null;
+      bytes.push(byte); index += octal.length;
+    } else if (Object.hasOwn(escapes, value[index])) {
+      bytes.push(escapes[value[index++]]);
+    } else return null;
+  }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes)); } catch { return null; }
+}
+
+function headerPath(value, prefix) {
+  const decoded = diffPathText(value);
+  if (decoded === null || decoded === '/dev/null' || !decoded.startsWith(prefix)) return null;
+  return relativeDisplayPath(decoded.slice(prefix.length));
+}
+
+function gitHeaderPaths(line) {
+  const input = line.slice('diff --git '.length);
+  if (input.startsWith('"')) {
+    const match = input.match(/^("(?:\\.|[^"\\])*") (.+)$/);
+    return match ? [headerPath(match[1], 'a/'), headerPath(match[2], 'b/')] : [null, null];
+  }
+  const candidates = [...input.matchAll(/ (?=b\/|"b\/)/g)].map(match => match.index);
+  // Unquoted paths can contain spaces and even " b/". The ---/+++ headers
+  // below disambiguate them; an ambiguous preamble must not invent a path.
+  if (candidates.length !== 1) return [null, null];
+  const split = candidates[0];
+  return [headerPath(input.slice(0, split), 'a/'), headerPath(input.slice(split + 1), 'b/')];
+}
+
+function parseUnifiedDiff(text) {
+  if (!text) return { paths: [], added: 0, removed: 0, complete: true };
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const paths = new Set();
+  let file = null, added = 0, removed = 0, oldLeft = 0, newLeft = 0;
+  let valid = text.endsWith('\n'), recognized = false, binary = false, contentLine = false;
+  const finish = () => {
+    if (!file) return;
+    if (file.oldHeader !== file.newHeader || (file.newHeader && !file.hunk)) valid = false;
+    if (!file.hunk && !file.emptyFile && !(file.oldMode && file.newMode)
+      && !(file.renameFrom && file.renameTo && file.similarity === 100)) valid = false;
+    const path = file.newPath ?? file.oldPath;
+    if (path !== null) paths.add(path);
+  };
+  const begin = (oldPath = null, newPath = null) => {
+    finish();
+    file = { oldPath, newPath, oldHeader: false, newHeader: false, hunk: false };
+  };
+  for (const raw of lines) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (line === '\\ No newline at end of file') {
+      if (!contentLine) { valid = false; break; }
+      contentLine = false; continue;
+    }
+    if (oldLeft || newLeft) {
+      if (line.startsWith('+') && newLeft > 0) { newLeft--; added++; }
+      else if (line.startsWith('-') && oldLeft > 0) { oldLeft--; removed++; }
+      else if (line.startsWith(' ') && oldLeft > 0 && newLeft > 0) { oldLeft--; newLeft--; }
+      else { valid = false; break; }
+      contentLine = true; continue;
+    }
+    contentLine = false;
+    if (line.startsWith('diff --git ')) {
+      begin(...gitHeaderPaths(line)); recognized = true; continue;
+    }
+    if (line.startsWith('--- ')) {
+      if (!file || file.newHeader) begin();
+      if (file.oldHeader) { valid = false; break; }
+      file.oldHeader = true; file.oldPath = headerPath(line.slice(4), 'a/'); recognized = true; continue;
+    }
+    if (line.startsWith('+++ ')) {
+      if (!file?.oldHeader || file.newHeader) { valid = false; break; }
+      file.newHeader = true; file.newPath = headerPath(line.slice(4), 'b/'); continue;
+    }
+    if (line.startsWith('@@ ')) {
+      const match = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/);
+      if (!file?.newHeader || !match) { valid = false; break; }
+      const [oldStart, oldCount, newStart, newCount] = [Number(match[1]), Number(match[2] ?? 1), Number(match[3]), Number(match[4] ?? 1)];
+      if (![oldStart, oldCount, newStart, newCount].every(Number.isSafeInteger)
+        || (oldCount > 0 && oldStart === 0) || (newCount > 0 && newStart === 0)) { valid = false; break; }
+      oldLeft = oldCount; newLeft = newCount; file.hunk = true; continue;
+    }
+    if (!file) { valid = false; break; }
+    if (/^(?:Binary files .+ differ|GIT binary patch)$/.test(line)) { binary = true; continue; }
+    const rename = line.match(/^(?:rename|copy) (from|to) (.+)$/);
+    if (rename) {
+      file[rename[1] === 'to' ? 'newPath' : 'oldPath'] = relativeDisplayPath(diffPathText(rename[2]));
+      file[rename[1] === 'to' ? 'renameTo' : 'renameFrom'] = true; continue;
+    }
+    if (/^(?:new file|deleted file) mode [0-7]{6}$/.test(line)) { file.emptyFile = true; continue; }
+    if (/^old mode [0-7]{6}$/.test(line)) { file.oldMode = true; continue; }
+    if (/^new mode [0-7]{6}$/.test(line)) { file.newMode = true; continue; }
+    const similarity = line.match(/^similarity index (\d+)%$/);
+    if (similarity && Number(similarity[1]) <= 100) { file.similarity = Number(similarity[1]); continue; }
+    if (/^(?:index [0-9a-f]+\.\.[0-9a-f]+(?: [0-7]{6})?|dissimilarity index \d+%)$/.test(line)) continue;
+    valid = false; break;
+  }
+  finish();
+  return { paths: [...paths], added, removed, complete: valid && recognized && !binary && oldLeft === 0 && newLeft === 0 };
+}
+
 export function eventLabel(event) {
   if (event.kind === 'model') return 'model.' + (event.event?.kind ?? 'event');
   return event.kind;
@@ -147,7 +336,7 @@ export function parseRoute(hash) {
   const values = new URLSearchParams(hash.replace(/^#/, ''));
   const session = values.get('session');
   const view = values.get('view');
-  return { session: safeId(session) ? session : null, view: ['conversation', 'activity', 'results', 'sessions'].includes(view) ? view : 'conversation' };
+  return { session: safeId(session) ? session : null, view: ['conversation', 'activity', 'results', 'changes', 'sessions'].includes(view) ? view : 'conversation' };
 }
 export function formatJson(value) {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
