@@ -428,6 +428,16 @@ async function main() {
         await pinnedRow(mobile,id).waitFor({state:'visible'});
         assert.equal(await mobile.locator('[data-testid="session-item"][data-session="'+id+'"]').count(),1,'Pinning duplicated a conversation row');
       }
+      await mobile.locator('[data-testid="pin-session"][data-session="'+codingSession+'"]').click();
+      assert.equal(await pinnedRow(mobile,codingSession).count(),0,'Unpinning retained the pinned row');
+      await mobile.reload({waitUntil:'domcontentloaded'});
+      await mobile.getByTestId('mobile-sessions').click();
+      await pinnedRow(mobile,mainSession).waitFor({state:'visible'});
+      assert.equal(await pinnedRow(mobile,codingSession).count(),0,'A removed pin returned after reload');
+      const unpinned=mobile.locator('[data-testid="pin-session"][data-session="'+codingSession+'"]');
+      assert.equal(await unpinned.getAttribute('aria-pressed'),'false');
+      assert.equal(await mobile.locator('[data-testid="session-item"][data-session="'+codingSession+'"]').count(),1);
+      await unpinned.click();await pinnedRow(mobile,codingSession).waitFor({state:'visible'});
       assert.equal(await pinnedRow(desktop,mainSession).count(),0,'A phone-local pin leaked into another browser connection');
       assert.equal(await pinnedRow(other,mainSession).count(),0);
       await mobile.reload({waitUntil:'domcontentloaded'});
