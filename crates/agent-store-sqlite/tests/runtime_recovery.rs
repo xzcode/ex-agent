@@ -366,6 +366,10 @@ impl SessionStore for BoundaryStore {
                 *self.successor.lock().unwrap() =
                     Some(self.inner.acquire(SESSION, "replacement-owner", 30_000)?);
             } else {
+                // Use the normal lease until the durable checkpoint is acknowledged,
+                // then shorten this same owner's real lease for kill-and-expiry recovery.
+                // This current-thread worker parks before another heartbeat can renew it.
+                let lease = self.inner.renew(&lease, 1_000)?;
                 println!("DURABLE_BOUNDARY_COMMITTED {}", lease.expires_at_ms);
                 std::io::stdout().flush().unwrap();
                 loop {
@@ -400,7 +404,6 @@ async fn crash_runtime_worker() {
         boundary,
     ));
     let config = RuntimeConfig {
-        lease_ttl_ms: 1_000,
         max_retries: if boundary_name == "failed_no_retry_budget" {
             0
         } else {
@@ -414,7 +417,8 @@ async fn crash_runtime_worker() {
             Arc::new(FailureProvider {
                 retryable: boundary_name != "failed_nonretryable",
                 retry_after_ms: if boundary_name == "retry_waiting" {
-                    1_500
+                    // Leave a real cooldown after the checkpoint lease expires.
+                    10_000
                 } else {
                     5
                 },
@@ -838,6 +842,10 @@ async fn committed_retry_decision_keeps_its_deadline_and_does_not_consume_budget
         Arc::new(CountingTools::new(None)),
         config,
         store.clone(),
+    );
+    assert!(
+        now_ms() < deadline,
+        "fixture must resume before the persisted retry cooldown ends"
     );
     let report = resumed.resume(&CancellationToken::new(), &mut |_| {}).await;
     assert_eq!(report.status, RunStatus::Completed, "{}", report.reason);
