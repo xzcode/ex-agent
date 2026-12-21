@@ -4,9 +4,9 @@
 
 An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**1.1.0-rc.2 — published development candidate; M39–M41 RC scope complete.** This batch covers M39–M41: task setup, conversation navigation and current-run results. Review the [tested source `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886), [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674) and [M39–M41 acceptance record](docs/M39-M41-ACCEPTANCE.md). [Release and downloads](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2).
+**[1.1.0-rc.3 — M42–M44 published](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3).** This release brings model/profile/environment controls beside the draft, groups conversations by their actual execution environment, and shows the current task's tool-returned diff records. Release source: `bacd975bf169e89132ce263ba4550d85b84d3c7a`; [CI run 50724316023](https://github.com/xzcode/ex-agent/actions/runs/50724316023), attempt 1; published **2026-12-21 12:09:24 (Asia/Kuala_Lumpur)**. All 13 jobs passed and all 71 public assets were verified. See the [downloads](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3), [M42–M44 plan](docs/M42-M44-PLAN.md) and [acceptance record](docs/M42-M44-ACCEPTANCE.md).
 
-Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [M39–M41 plan](docs/M39-M41-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
+Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md), [M42–M44 plan](docs/M42-M44-PLAN.md) and [release notes](docs/RELEASE-NOTES.md).
 
 **First run:** [Downloads, installation and model/host setup (中文)](docs/CLIENT-QUICKSTART.md). Controller archives include this guide; native installer users can use the online guide.
 
@@ -25,41 +25,47 @@ The workbench provides task transcripts, tool activity, exact-action approval, s
 
 A fresh desktop installation starts an explicitly labeled offline model. Send `/chain` to execute the real local tool feedback loop and obtain 600. Actual model connections are configured by the host, with credentials outside the project. The UI selects permitted connections; it does not store model API keys or invent an available model.
 
-The same-source verify job in [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674) passed 235 Rust tests, 32 frontend tests, 11 real-service browser flows and validation of 12 original PNG captures. The delivery matrix covers five controller targets and seven client groups: four desktop targets, Web, Android and iOS. Native application, controller and public-package verification: **passed on the same release source; all 71 public assets downloaded and verified**. Exact platform evidence and release status are recorded in [M39–M41 acceptance](docs/M39-M41-ACCEPTANCE.md).
+**The complete matrix passed on the release source.** The [verify job](https://github.com/xzcode/ex-agent/actions/runs/50724316023/job/156523507551) passed 235 Rust tests, 50 frontend tests and all 13 real-service browser flows. Four desktop applications, Android, iOS and five controller targets completed their own task and package checks. All five controllers returned the strict literal `/chain` result: 600, three model responses and two successful tools; each runtime recovery suite passed all 14 cases. The publisher verified the tag, exact asset set and remote bytes for 71 public assets. [M42–M44 acceptance](docs/M42-M44-ACCEPTANCE.md) records the jobs, artifacts and hashes separately from earlier candidates.
+
+Historical diagnostics remain in the acceptance record: `82ea7f9` failed two Windows recovery-fixture attempts before durable checkpoints. `36d62cd` passed all 14 Windows recovery tests, but its CLI smoke returned default help with zero tools; its iOS Chinese OCR process timed out before a verdict, so that source's authenticated-task and package checks did not run. The release source passed the strengthened controller checks and complete iOS acceptance. OCR keeps the existing 120-second visibility deadline, all four checks and two consecutive frames; this result does not establish the earlier timeout's root cause.
+
+Native acceptance passed for Linux x64, Windows x64, macOS Intel and Apple Silicon, Android and iOS, with current-source package identities and reviewed original task captures. All four desktops saved and independently verified 179-byte Markdown exports. Both mobile applications completed an HTTPS task with visible 600, a verified receipt, event cursor 32, confirmed cleanup and service exit 0. The iOS package contains the exact Simulator executable used by its UI test. The Intel DMG required two creation attempts within its job: the first reported `Resource busy`, and a separate output path succeeded on the second. Production signing, notarization, physical devices and public-store release remain separate. Mobile native acceptance covers HTTPS sign-in, creation, sending, results, receipts and cleanup. Exact approval and lost-response flows are covered by Web tests, and durable restart recovery by Runtime tests.
 
 The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. Deterministic browser/native tasks use the real engine and tools; model responses come from the built-in mock or local protocol fixtures. Android distribution uses a debug signing certificate; iOS provides a Simulator app and an unsigned device archive, without a signed IPA or TestFlight distribution; macOS packages are not notarized. Emulator/simulator acceptance, physical-device validation, production signing and app-store publication remain separate results. See [release gates and platform limits](docs/RELEASE.md).
 
 ## Start, find and review tasks
 
-1. **Write the task first.** On the home screen, enter a draft before creating a conversation. Send opens the model, task type and environment confirmation; Create and send submits once after the new conversation is confirmed. Closing that confirmation or changing conversations preserves the draft and prevents a late create response from sending it. Creating an empty conversation remains available.
-2. **Keep the right context and find the right conversation.** New conversations prefer the selected conversation's model/profile/environment, then the most recently created configuration in this browser origin. Workspaces use actual paths and Workers use their IDs. The model control creates another conversation and copies its draft; existing bindings stay fixed. Pin frequent conversations, search the loaded list, and use a status shortcut to open the current approval, activity, result or outcome.
-3. **Review the current task.** Results use the service's current run identity for the answer, tool cards and execution stage. Actual path/command and result summaries stay compact, while complete arguments and output remain expandable. Technical IDs are folded into details. Task history stays on the service; the conversation displays the currently loaded records.
+M42–M44 improves three everyday workflows using the existing host configuration and execution boundaries.
 
-Pins and remembered settings belong to this browser origin and do not synchronize between devices; desktop instances use a changing local address, so these preferences may reset after a restart. Activity hints apply to this page visit. The [client guide](docs/CLIENTS.md) explains history loading, task status and recovery.
+1. **Choose the task context beside the draft.** The home composer puts environment selection above the input, Profile on the lower left and model selection on the lower right. Search actual host-permitted model connections and environments, then send. The workbench confirms the created conversation and sends once only while authentication, selection and the draft still match. The top-bar New action retains the separate empty-conversation workflow. Existing conversations keep their model/profile/environment bindings; their configuration controls open a new-conversation flow and preserve the unsent draft.
+2. **Find conversations by their actual environment.** Groups use full workspace paths, Worker IDs or the general environment. Equal directory names remain separate; labels include enough parent path to distinguish them. Pins have one visible entry, and search, filters and counts cover the loaded list. Collapse a group or the desktop navigation, temporarily focus the conversation, or adjust the details panel with the pointer or keyboard. These display controls do not alter running tasks or permissions.
+3. **Review the current task and its change records.** Results use the service's current run identity. Changes retain one record per successful tool call: `file_write`/`file_patch` are applied changes, `file_diff` is a proposed comparison, and `git_diff` is a snapshot that may contain other work. Records are not combined into a net repository diff. Opening or copying them does not execute a tool. Each record displays up to 2,000 lines; Copy includes all text actually returned by that tool. Truncated or incomplete diffs do not show precise line totals.
 
-If a submission acknowledgement is lost, the interface keeps the original request and checks its receipt without submitting it again.
+Home drafts and their configuration stay in this browser tab's session storage. Pins, group collapse, layout and the most recently created configuration belong to this browser origin; they do not synchronize across devices, and desktop instances use a changing local address. Activity hints apply to this page visit. The [client guide](docs/CLIENTS.md) explains history loading, task state and recovery.
+
+If a submission acknowledgement is lost, the interface keeps the original request and checks its receipt without submitting it again. Profile is a host-provided task configuration, not an approval-mode switch. This release adds no reasoning-effort, branch/worktree, attachment-upload or model-credential controls.
 
 ## Interface previews
 
-Original captures of EX Agent's actual Web client on desktop and phone viewports, using the real service and deterministic test tasks. Native installation acceptance is recorded separately in each release manifest. [Capture hashes and source identity](docs/screenshots/manifest.json). Screenshot/source synchronization: **all nine selected originals match this release source and the capture manifest**.
+The gallery contains **18 original captures** from release source `bacd975bf169e89132ce263ba4550d85b84d3c7a` / run `50724316023`: 12 Web views and six native applications. All were visually reviewed and archived byte for byte, with their original dimensions and OS framing. The real service and tools use deterministic model fixtures; `live_provider=not_run`. The [capture manifest](docs/screenshots/m42/manifest.json) and [Web report](docs/screenshots/m42/web-report.json) record source identities and hashes; artifact details are in [M42–M44 acceptance](docs/M42-M44-ACCEPTANCE.md).
 
-![EX Agent task draft and execution-context confirmation](docs/screenshots/ex-agent-desktop-draft-confirmation-en-light.png)
+![EX Agent model selection beside the task draft](docs/screenshots/m42/ex-agent-desktop-inline-picker-en-light.png)
 
-![EX Agent desktop workbench, Chinese dark theme](docs/screenshots/ex-agent-desktop-conversation-zh-dark.png)
+![EX Agent current-task diff records](docs/screenshots/m42/ex-agent-desktop-changes-en-light.png)
 
-![EX Agent pinned conversations on a phone viewport](docs/screenshots/ex-agent-mobile-pinned-sessions-zh-light.png)
+![EX Agent desktop workbench, Chinese dark theme](docs/screenshots/m42/ex-agent-desktop-conversation-zh-dark.png)
 
-[Current-task results](docs/screenshots/ex-agent-desktop-current-run-results-en-light.png) · [Phone conversation](docs/screenshots/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/ex-agent-mobile-approval-zh-light.png)
+[Phone conversation](docs/screenshots/m42/ex-agent-mobile-conversation-zh-light.png) · [Phone exact-action approval](docs/screenshots/m42/ex-agent-mobile-approval-zh-light.png) · [Short-screen composer](docs/screenshots/m42/ex-agent-mobile-short-composer-en-dark.png)
 
-Native application captures: [macOS Apple Silicon](docs/screenshots/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/ex-agent-android-native-conversation.png) · [iOS](docs/screenshots/ex-agent-ios-native-task.png). Mobile captures use the Android emulator and iOS simulator; the macOS capture is from the CI runner.
+Native task captures: [Linux x64](docs/screenshots/m42/ex-agent-linux-x64-native-workspace.png) · [Windows x64](docs/screenshots/m42/ex-agent-windows-x64-native-workspace.png) · [macOS Intel](docs/screenshots/m42/ex-agent-macos-intel-native-workspace.png) · [macOS Apple Silicon](docs/screenshots/m42/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/m42/ex-agent-android-native-task.png) · [iOS](docs/screenshots/m42/ex-agent-ios-native-task.png). Emulator and Simulator captures do not establish physical-device or production-signing acceptance.
 
 ## Shared engine and historical evidence
 
-M31–M38 completed its RC delivery scope in [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1), published on 2026-12-20 (Asia/Shanghai). Its [acceptance record](docs/M31-M38-ACCEPTANCE.md) remains historical evidence; the current M39–M41 candidate uses its own tested source and platform results.
+[1.1.0-rc.2](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2) completed M39–M41 using source `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886` and [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674); its [acceptance record](docs/M39-M41-ACCEPTANCE.md) remains historical evidence. M31–M38 was delivered in [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1), with its own [acceptance record](docs/M31-M38-ACCEPTANCE.md). M42–M44 has its own complete evidence from the rc.3 release source.
 
 M11–M30 is implemented in a 20-crate Rust workspace. Local/remote Workers, scoped child-agent scheduling, a Rust SDK, an authenticated HTTP API and EX Pilot's optional API integration share the same Runtime. SQLite recovery, exact-action approvals and independent task verification cover file and process operations. M01–M10 remain standalone and unchanged.
 
-The historical **1.0.0** implementation was independently verified on OpenAI Responses / `gpt-6-luna`. Its unchanged [M30 live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office. That evidence is bound to its tested source and does not validate the new candidate. Other providers and models retain their separately documented verification status.
+The historical **1.0.0** implementation was independently verified on OpenAI Responses / `gpt-6-luna`. Its unchanged [M30 live report](docs/M30-LIVE-ACCEPTANCE.json) records 14 model requests across Basic, Coding and Office. That evidence is bound to its tested source and does not validate rc.3 against a live model. Other providers and models retain their separately documented verification status.
 
 ## Run the engine
 
@@ -169,7 +175,7 @@ Use `--profile office` for `office_write_report` and `office_write_csv`. Explici
 ## Architecture and roadmap
 
 - [Architecture design (中文)](docs/ARCHITECTURE.md)
-- [Engine and client roadmap M11–M41 (中文)](docs/ENGINE_ROADMAP.md)
+- [Engine and client roadmap M11–M44 (中文)](docs/ENGINE_ROADMAP.md)
 - [Learning and project roadmap](ROADMAP.md)
 
 ## Learning series

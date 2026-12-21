@@ -1,10 +1,12 @@
-# 通用 Agent 执行引擎与独立客户端路线（M11–M41）
+# 通用 Agent 执行引擎与独立客户端路线（M11–M44）
 
 历史基线：M11–M30 工程实现已落地，v1.0.0 对应源码的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 独立真实验收全部通过。历史证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)，其中记录本机完整工程测试 229 项、真实模型、EX Pilot 跨语言联调和各平台构建结果。M11–M25 验收记录同样作为历史保留。
 
-当前阶段：**M39–M41 任务使用体验，1.1.0-rc.2**。RC 交付状态：**已完成**。被测源码为 [`e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886)，对应 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)；同提交 verify 已通过 235 项 Rust 测试、32 项前端测试、11 条真实服务浏览器流程及 12 张原始 PNG 核验。原生应用、控制器和公开附件的实际结果见 [M39–M41 验收](M39-M41-ACCEPTANCE.md)。发行结果：已公开发布的开发候选版，[发行与下载](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2)。
+当前阶段：**M42–M44 输入区配置、环境导航与真实差异记录，1.1.0-rc.3**。RC 交付状态：**已完成并公开发布**。发布源码 `bacd975bf169e89132ce263ba4550d85b84d3c7a`，CI run `50724316023`、attempt 1 的 13 个 job 全部通过；实际发布时间 **2026-12-21 12:09:24（Asia/Kuala_Lumpur）**。71 个公开附件及 tag 指向已核验。范围与结果见 [M42–M44 计划](M42-M44-PLAN.md)及[验收记录](M42-M44-ACCEPTANCE.md)。
 
-历史客户端基线：M31–M38 的 RC 交付范围随 **1.1.0-rc.1** 于 2026-12-20（Asia/Shanghai）完成公开发布；来源为 [`5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501)，见 [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544)、[M31–M38 验收](M31-M38-ACCEPTANCE.md)与[历史 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1)。该历史结果不替代 rc.2 验收。当前 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json) 仍为 pending，稳定版继续受[发布门禁](RELEASE.md)约束。
+历史体验基线：**M39–M41 任务使用体验，1.1.0-rc.2**。RC 交付状态：**已完成**。被测源码为 [`e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886)，对应 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)；同提交 verify 已通过 235 项 Rust 测试、32 项前端测试、11 条真实服务浏览器流程及 12 张原始 PNG 核验。原生应用、控制器和公开附件的实际结果见 [M39–M41 验收](M39-M41-ACCEPTANCE.md)。发行结果：已公开发布的开发候选版，[发行与下载](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2)。
+
+历史客户端基线：M31–M38 的 RC 交付范围随 **1.1.0-rc.1** 于 2026-12-20（Asia/Kuala_Lumpur）完成公开发布；来源为 [`5849e7fd11ce7db007b87413b576a47227338501`](https://github.com/xzcode/ex-agent/commit/5849e7fd11ce7db007b87413b576a47227338501)，见 [CI run 50530176544](https://github.com/xzcode/ex-agent/actions/runs/50530176544)、[M31–M38 验收](M31-M38-ACCEPTANCE.md)与[历史 RC](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1)。该历史结果不替代后续候选版的同源码验收。当前 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json) 仍为 pending，稳定版继续受[发布门禁](RELEASE.md)约束。
 
 ## E1：独立引擎与模型协议（M11–M15）
 
@@ -96,3 +98,25 @@ M11 的目的不是追求 crate 数量，而是形成可依赖、可测试、可
 任务阶段优先采用服务状态，再结合当前运行事件；统计使用匹配报告，未完整提供的用量保持未知。工具数是已加载调用数；历史事件保留在执行服务，界面按已加载范围展示。来源内偏好不等于跨设备任务状态：固定 HTTPS 来源可在同一浏览器中沿用，桌面动态端口不承诺跨重启保存，新动态基线在刷新后重建。
 
 当前 live 记录、生产签名、公证和商店发行继续单独验证。本批只说明 M39–M41 的 RC 交付范围，不追加新的里程碑或把历史平台／模型证据套用到新源码。
+
+## E7：输入区配置、环境导航与真实差异记录（M42–M44）
+
+**1.1.0-rc.3 已完成 M42–M44 并[公开发布](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3)**。发布源码 `bacd975bf169e89132ce263ba4550d85b84d3c7a`、[run 50724316023](https://github.com/xzcode/ex-agent/actions/runs/50724316023)、attempt 1。工程与 Web、四桌面、两手机、五控制器及 publisher 的 13 个 job 全部通过；所有证据属于本轮源码，历史成功项没有用于补齐门禁。
+
+| 里程碑 | 实现范围 | 必须保留与验证的约束 |
+| --- | --- | --- |
+| M42 | 环境在输入框上沿，Profile／模型在底栏；选择浮层、搜索与键盘；首页发送创建后提交；原生空会话入口保留 | 选项来自 host catalog；已有绑定不可热切换；认证／选择 epoch、草稿和 idle＋cleanup 检查后仅提交一次；未知响应只查原身份 |
+| M43 | 真实环境分组、同名目录可辨、统一折叠、来源内布局、导航隐藏、专注恢复、可调详情宽度 | workspace 全路径与 Worker ID 分别作为身份；不推测 Git 项目；置顶不重复；计数限已加载范围；不写入权限或服务元数据 |
+| M44 | 每次成功工具调用的差异记录、分类、可确认行数与复制；移动 Results 下的 Changes 子页 | 只读取当前 run 工具；file_write／patch 为应用、file_diff 为拟议、git_diff 为快照；失败、unknown、截断与不完整文本保守展示；查看不执行 |
+
+[verify job](https://github.com/xzcode/ex-agent/actions/runs/50724316023/job/156523507551) 实际通过 **235 Rust／0 失败／0 忽略、50 前端／0 失败和 13 条 browser 流程**。12 张 Web 与 6 张原生图均已目视检查并原字节归档。报告绑定 `bacd975bf169e89132ce263ba4550d85b84d3c7a`、rc.3、dirty=false、real_service=true、browser_sandbox=true、live_provider=not_run。[截图清单](screenshots/m42/manifest.json)保留 18 张图的本次来源、artifact 及摘要；publisher 已核对 71 个公开附件的确切集合、远端字节与源码标签。
+
+历史 `82ea7f9` 两次 Windows 恢复夹具失败；历史 `36d62cd` Windows 恢复 14／14 通过，但 CLI smoke 只返回帮助文本和零工具，其 iOS 中文 OCR 进程在 30 秒超时且未产出判定，认证任务与包校验未运行。失败日志与旧图保持原来源，不能改标为当前矩阵。
+
+checkpoint 前 30 秒、durable commit 后同 owner／epoch 真 renew 1 秒、实际 kill／expiry 等待以及 10 秒 cooldown 前置断言属于 `36d62cd` 的测试夹具修复，生产租约与 fencing／no-replay 不变。当前 `bacd` 修改 controller smoke 和两个 iOS Python 脚本：native Python argv 列表传字面 `/chain`，严格要求唯一真实 600／两工具报告；OCR 使用原有 120 秒可见性总期限的剩余预算，保持四项检查、连续两帧、原始 PNG 及到期失败。本次五控制器严格输出、iOS 脚本回归、两语言可见性、Simulator 任务及包校验均已通过；没有据此推断旧 OCR 超时的根因。
+
+差异按工具调用保留原文和来源；同文件多次返回不合并为净差异，只有完整可解析 unified diff 才显示精确行数。每记录展示最多2000行，复制仅含该次工具实际返回的全文。配置入口不新增 reasoning effort、审批模式、分支／worktree、附件或凭据能力；未知提交、未知副作用与重启身份仍保留原约束。真实模型、生产签名、公证、物理设备和商店发行独立记录。
+
+当前 bacd 五控制器均已完成严格链检查与同源打包：Windows portable 71／0、其余各 73／0，全部恢复 14／14；Linux ARM 另有 26 项执行测试。实际 native argv 保留字面 `/chain`，唯一报告为 completed／final_answer／600、三次响应和两次成功工具。公开包也已通过 publisher 的远端字节核验；重复平台计数不与 verify 的 235 项相加。
+
+四桌面与两款手机应用均通过本次实际任务、包身份及原图审阅。四桌面都独立验证了 179 字节 Markdown 导出；两手机均核对 HTTPS、可见 600、receipt、cursor=32、cleanup=true 和服务 exit 0。iOS 中英各两连续帧的四项检查均为 true，12 项脚本回归、7 项策略测试及 1 项真实 UI 测试通过，包内 Simulator 程序与实测安装哈希一致。Intel DMG 在同一 job 内首次因 Resource busy 失败，第二次使用独立输出路径成功；DMG 安装和代码封印通过，macOS Gatekeeper 仍为 rejected_unsigned_preview。生产签名、公证、物理设备和商店发行未由本次 RC 完成。 手机原生端到端范围是 HTTPS 登录、创建、发送、结果、回执和清理；确切审批与丢失响应由 Web 流程验证，持久重启恢复由 Runtime 测试验证。

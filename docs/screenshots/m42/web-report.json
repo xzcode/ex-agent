@@ -1,0 +1,219 @@
+{
+  "schema": "ex-agent-web-acceptance/v1",
+  "commit": "bacd975bf169e89132ce263ba4550d85b84d3c7a",
+  "dirty": false,
+  "result": "passed",
+  "real_service": true,
+  "live_provider": "not_run",
+  "model_fixture": "Built-in mock and local Chat Completions fixture; no provider credentials",
+  "browser_sandbox": true,
+  "cases": [
+    {
+      "name": "login-and-host-boundaries",
+      "result": "passed",
+      "elapsed_ms": 319
+    },
+    {
+      "name": "draft-first-and-context",
+      "result": "passed",
+      "elapsed_ms": 2933
+    },
+    {
+      "name": "create-run-and-transcript",
+      "result": "passed",
+      "elapsed_ms": 956
+    },
+    {
+      "name": "two-device-session-sync",
+      "result": "passed",
+      "elapsed_ms": 2048
+    },
+    {
+      "name": "metadata-and-archive",
+      "result": "passed",
+      "elapsed_ms": 515
+    },
+    {
+      "name": "exact-action-approval",
+      "result": "passed",
+      "elapsed_ms": 9417
+    },
+    {
+      "name": "lost-response-receipt",
+      "result": "passed",
+      "elapsed_ms": 3231
+    },
+    {
+      "name": "pinned-session-navigation",
+      "result": "passed",
+      "elapsed_ms": 2900
+    },
+    {
+      "name": "environment-group-navigation",
+      "result": "passed",
+      "elapsed_ms": 873
+    },
+    {
+      "name": "current-run-results",
+      "result": "passed",
+      "elapsed_ms": 7868
+    },
+    {
+      "name": "current-run-changes",
+      "result": "passed",
+      "elapsed_ms": 5916
+    },
+    {
+      "name": "mobile-and-keyboard-layout",
+      "result": "passed",
+      "elapsed_ms": 2004
+    },
+    {
+      "name": "pagination-and-stale-modal",
+      "result": "passed",
+      "elapsed_ms": 979
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "screenshots/ex-agent-desktop-welcome-en-light.png",
+      "file": "ex-agent-desktop-welcome-en-light.png",
+      "sha256": "3c35a4fc7e3fc6cedbe8d85680b12aba41afaeaa3665cf070096361e0a4c782c",
+      "bytes": 75886,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-inline-picker-en-light.png",
+      "file": "ex-agent-desktop-inline-picker-en-light.png",
+      "sha256": "e29d71fea04b89779e0fff244c08a8e67609428cde4f1f8b515e60c8aaafcc31",
+      "bytes": 84917,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-approval-en-light.png",
+      "file": "ex-agent-desktop-approval-en-light.png",
+      "sha256": "97c4544489d8cc49de2b3663794d488149fc2c7e4225f938dbf91072c695b68e",
+      "bytes": 120396,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-approval-zh-light.png",
+      "file": "ex-agent-mobile-approval-zh-light.png",
+      "sha256": "c8f10c0417d0958888f5453ce304193994bd336c6dc0135aa539932470bdc6d2",
+      "bytes": 52594,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-pinned-sessions-zh-light.png",
+      "file": "ex-agent-mobile-pinned-sessions-zh-light.png",
+      "sha256": "4f638cf7fac729db7a9790225dc02268cb2a9973087a5bf2f6bdf5004b0a8460",
+      "bytes": 43495,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-current-run-results-en-light.png",
+      "file": "ex-agent-desktop-current-run-results-en-light.png",
+      "sha256": "40da3c365025e35178a0a401ddb57324fffcc9502548ed06958bf383f80addec",
+      "bytes": 128623,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-changes-en-light.png",
+      "file": "ex-agent-desktop-changes-en-light.png",
+      "sha256": "00b013375cb969f67141c0a25b857eadb5edcf0a1fd964b2b0c5009c0b015f1f",
+      "bytes": 149889,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-conversation-zh-dark.png",
+      "file": "ex-agent-desktop-conversation-zh-dark.png",
+      "sha256": "ad82c22ba67fda977953d035eaa07cc02ea4e6f9ddcf7427f99ec77ae4347d04",
+      "bytes": 129509,
+      "width": 1440,
+      "height": 1000,
+      "language": "zh",
+      "theme": "dark",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-conversation-zh-light.png",
+      "file": "ex-agent-mobile-conversation-zh-light.png",
+      "sha256": "c4e36f175ab713ccf8b84df3fd85d8ef87d8a0619cfb1905461468cfe39dbc5a",
+      "bytes": 42835,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-conversations-zh-light.png",
+      "file": "ex-agent-mobile-conversations-zh-light.png",
+      "sha256": "bf1357ee80ac20d5fc696ca10b6457db0124a383e0fe039045ffad017dc86c10",
+      "bytes": 43673,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-conversation-en-dark.png",
+      "file": "ex-agent-mobile-conversation-en-dark.png",
+      "sha256": "15be1cd920405f1d80d2f144b06c41963673c1f58bffb851bcc9de9d9e5ace15",
+      "bytes": 48251,
+      "width": 390,
+      "height": 844,
+      "language": "en",
+      "theme": "dark",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-short-composer-en-dark.png",
+      "file": "ex-agent-mobile-short-composer-en-dark.png",
+      "sha256": "08e5911e77b7591de0fbb72f87b3e4702a08684d1151d12c4861fe8eb65138f9",
+      "bytes": 28188,
+      "width": 390,
+      "height": 448,
+      "language": "en",
+      "theme": "dark",
+      "original": true
+    }
+  ],
+  "worker_fixture": {
+    "real_process": true,
+    "worker_id": "browser-worker",
+    "environment_id": "local-worker:612fa330889bfdc77166623a949afa9b96ed0e3eaac43d5cae114d51b43f15fb",
+    "process_isolation": true
+  },
+  "version": "1.1.0-rc.3",
+  "completed_at": "2026-12-21T03:57:12.304Z"
+}
