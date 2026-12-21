@@ -10,7 +10,7 @@ import zipfile
 from client_release import CLIENTS, clients_required, collect_client_assets
 from release_support import ReleaseError
 
-VERSION = "1.1.0-rc.1"
+VERSION = "1.1.0-rc.2"
 COMMIT = "a" * 40
 
 def identity(data: bytes) -> dict:

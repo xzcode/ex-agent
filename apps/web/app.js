@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, validateEventPage, receiptMatches, projectEvents, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -49,12 +49,16 @@ function exAgentApp() {
     copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
     download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     archive:'<path d="M4 8h16v12H4zM3 4h18v4H3zM9 12h6"/>',
-    edit:'<path d="m16 3 5 5-12 12H4v-5zM13 6l5 5"/>'
+    edit:'<path d="m16 3 5 5-12 12H4v-5zM13 6l5 5"/>',
+    pin:'<path d="m15 3 6 6-4 1-3 5-2-2-6 6m3-9 5-3z"/>'
   };
   const icon = (name, extra = '') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.chat}</svg>`;
   const readStorage = (kind,key,fallback) => { try { return JSON.parse(window[kind].getItem(key)) ?? fallback; } catch { return fallback; } };
   const writeStorage = (kind,key,value) => { try { window[kind].setItem(key,JSON.stringify(value)); } catch {} };
   const preferences = readStorage('localStorage','ex-agent:preferences',{});
+  let rememberedContext = readStorage('localStorage','ex-agent:context:v1',null);
+  const savedPins = readStorage('localStorage','ex-agent:pins:v1',[]);
+  const pinnedSessions = new Set(Array.isArray(savedPins)?savedPins.filter(safeId):[]);
   let language = ['zh','en'].includes(preferences.language) ? preferences.language : (navigator.language.toLowerCase().startsWith('zh')?'zh':'en');
   let theme = ['system','light','dark'].includes(preferences.theme) ? preferences.theme : 'system';
   let t = translator(language);
@@ -63,9 +67,9 @@ function exAgentApp() {
     authenticated:false,csrf:null,version:'',catalog:null,entries:[],pageCursor:null,hasMore:false,loadedPages:0,
     selectedId:initial.session,view:null,events:[],cursor:0,eventError:false,historyLimited:false,cards:[],
     tab:initial.view,inspector:window.innerWidth>1250,inspectorTab:'details',query:'',filter:'all',authEpoch:0,selectionEpoch:0,
-    busy:false,syncing:false,listLoading:false,connection:'checking',lastListRefresh:0,loadError:null,
+    busy:false,syncing:false,syncEpoch:0,listLoading:false,connection:'checking',lastListRefresh:0,loadError:null,
     drafts:readStorage('sessionStorage','ex-agent:drafts',{}),submissions:readStorage('sessionStorage','ex-agent:submissions',{}),
-    uncertainActions:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,
+    uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,
   };
   state.drafts=recordObject(state.drafts);
   state.submissions=recordObject(state.submissions);
@@ -81,6 +85,13 @@ function exAgentApp() {
   const entry = () => state.entries.find(item=>item.config.id===state.selectedId);
   const currentDraft = () => typeof state.drafts[state.selectedId??'@new']==='string' ? state.drafts[state.selectedId??'@new'] : '';
   const currentSubmission = () => state.submissions[state.selectedId]??null;
+  const awaitingAdmissionView = () => state.admittedRequests.get(state.selectedId)??null;
+  const currentProjection = () => {
+    if(awaitingAdmissionView())return currentRunProjection(null,[]);
+    const submission=currentSubmission();
+    if(submission&&state.view?.request_id!==submission.requestId)return {...currentRunProjection(null,[]),phase:state.busy?'synchronizing':'unknown'};
+    return currentRunProjection(state.view,state.events);
+  };
   const setHtml = (node,html) => { if (node && node.dataset.rendered!==html) { node.innerHTML=html;node.dataset.rendered=html; } };
   const applyTheme = () => {
     const effective=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;
@@ -217,8 +228,9 @@ function exAgentApp() {
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <form id="composer-form" class="composer">
                 <textarea id="prompt" data-testid="prompt" rows="2" spellcheck="true" placeholder="${label('promptPlaceholder')}" aria-label="${label('promptPlaceholder')}"></textarea>
-                <div class="composer-bottom"><button type="button" class="model-control" data-action="new-session" title="${label('fixedBinding')}" id="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><span class="spacer"></span><div id="run-control"></div></div>
+                <div class="composer-bottom"><button type="button" class="model-control" data-action="new-session" title="${label('fixedBinding')}" id="model-control" data-testid="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><span class="spacer"></span><div id="run-control"></div></div>
               </form>
+              <div id="composer-context" class="composer-context" data-testid="composer-context"></div>
               <div id="composer-footer" class="composer-footer"><span class="draft-label">${label('draftSaved')}</span><span class="shortcut-label">${label('sendShortcut')} · ${label('inputHint')}</span></div>
               <div id="demo-note" class="demo-note" hidden></div>
             </div></div>
@@ -245,7 +257,7 @@ function exAgentApp() {
     renderSessions();renderHeader();renderConversation(true);renderComposer();renderInspector();renderLayout();resizeComposer();
   }
   async function enterWorkspace() {
-    state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.syncing=false;state.busy=false;
+    state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.syncing=false;state.busy=false;state.admittedRequests.clear();state.seenCursors.clear();
     renderShell();
     const epoch=state.authEpoch;
     try{
@@ -258,7 +270,7 @@ function exAgentApp() {
       state.connection='connected';
       if(state.selectedId){const desiredTab=parseRoute(location.hash).view;await selectSession(state.selectedId,false);state.tab=desiredTab;renderLayout();renderInspector();}else renderConversation(true);
       renderHeader();renderComposer();
-    }catch(error){if(error.code!=='stale_context'&&state.authenticated){state.connection='disconnected';state.loadError=failureText(error);renderConversation(true);renderHeader();notify(failureText(error));}}
+    }catch(error){if(error.code!=='stale_context'&&state.authenticated){state.connection='disconnected';state.loadError=failureText(error);renderConversation(true);renderHeader();renderComposer();notify(failureText(error));}}
   }
   function validateEntries(page) {
     if(!page||!Array.isArray(page.sessions)||typeof page.has_more!=='boolean'||(page.next_cursor!==null&&!safeId(page.next_cursor)))throw new RequestError('invalid_response',t('invalidResponse'));
@@ -278,7 +290,10 @@ function exAgentApp() {
       const page=validateEntries(await request(path));
       if(epoch!==state.authEpoch)return;
       if(page.has_more&&(!page.next_cursor||page.next_cursor===cursor))throw new RequestError('invalid_response',t('invalidResponse'));
-      for(const item of page.sessions)map.set(item.config.id,item);
+      for(const item of page.sessions){
+        map.set(item.config.id,item);
+        if(!state.seenCursors.has(item.config.id)&&Number.isSafeInteger(item.event_cursor))state.seenCursors.set(item.config.id,item.event_cursor);
+      }
       loaded++;last=page;cursor=page.next_cursor;
       if(!page.has_more)break;
     }
@@ -291,30 +306,59 @@ function exAgentApp() {
   function renderSessions() {
     if(!$('#session-list'))return;
     $('#session-count').textContent=t('loadedCount',{count:state.entries.length});
-    setHtml($('#session-filters'),['all','active','attention','archived'].map(name=>`<button type="button" class="filter ${state.filter===name?'active':''}" data-action="filter" data-filter="${name}" aria-pressed="${state.filter===name}">${label(name)}</button>`).join(''));
+    setHtml($('#session-filters'),['all','active','attention','archived'].map(name=>`<button type="button" class="filter ${state.filter===name?'active':''}" data-action="filter" data-filter="${name}" aria-pressed="${state.filter===name}">${label(name)}<span class="filter-count">${filterSessions(state.entries,state.query,name).length}</span></button>`).join(''));
     const entries=filterSessions(state.entries,state.query,state.filter);
-    const list=entries.map(item=>{
-      const id=item.config.id;
-      return `<button type="button" class="session-item ${id===state.selectedId?'active':''}" data-action="select-session" data-session="${h(id)}" data-testid="session-item" aria-current="${id===state.selectedId?'page':'false'}" title="${h(sessionTitle(item,t('newSession')))}">
-        <span class="session-title">${icon('chat')}<span>${h(sessionTitle(item,t('newSession')))}</span></span>
-        <span class="session-meta"><span class="connection-name">${h(item.config.connection)}</span>${pill(item.view.state)}</span>
-      </button>`;
-    }).join('');
+    const row=item=>{
+      const id=item.config.id,pinned=pinnedSessions.has(id),title=sessionTitle(item,t('newSession'));
+      const unseen=Number.isSafeInteger(item.event_cursor)&&item.event_cursor>(state.seenCursors.get(id)??item.event_cursor);
+      const status=item.view.state;
+      const shortcut=status==='waiting_approval'?'review':status==='running'?'viewActivity':status==='completed'?'viewResults':['failed','unknown','cancelled'].includes(status)?'viewOutcome':null;
+      return `<div class="session-row" data-testid="session-row" data-session="${h(id)}">
+        <button type="button" class="session-item ${id===state.selectedId?'active':''}" data-action="select-session" data-session="${h(id)}" data-testid="session-item" aria-current="${id===state.selectedId?'page':'false'}" title="${h(title)}">
+          <span class="session-title">${icon('chat')}<span class="session-title-text">${h(title)}</span>${unseen?`<span class="session-new-activity" title="${label('newActivity')}" aria-label="${label('newActivity')}">●</span>`:''}</span>
+          <span class="session-meta"><span class="connection-name">${h(item.config.connection)}</span>${state.admittedRequests.has(id)?`<span class="pill">${label('phase_synchronizing')}</span>`:pill(status)}</span>
+        </button>
+        <div class="session-actions">${iconButton('pin-session',pinned?'unpinSession':'pinSession','pin',`data-testid="pin-session" data-session="${h(id)}" aria-pressed="${pinned}"`)}${shortcut?`<button type="button" class="session-indicator state-${h(status)}" data-action="session-status" data-testid="session-status-action" data-session="${h(id)}" title="${label(shortcut)}" aria-label="${h(t(shortcut)+': '+title)}">${icon(status==='waiting_approval'?'shield':status==='running'?'activity':status==='completed'?'box':'warning')}</button>`:''}</div>
+      </div>`;
+    };
+    const pinned=entries.filter(item=>pinnedSessions.has(item.config.id));
+    const others=entries.filter(item=>!pinnedSessions.has(item.config.id));
+    const list=(pinned.length?`<section data-testid="pinned-sessions" aria-label="${label('pinnedSessions')}"><div class="session-section-heading">${label('pinnedSessions')}<span>${pinned.length}</span></div>${pinned.map(row).join('')}</section>`:'')+(others.length?`${pinned.length?`<div class="session-section-heading">${label('otherSessions')}<span>${others.length}</span></div>`:''}${others.map(row).join('')}`:'');
     const empty=`<div class="sidebar-empty"><strong>${label(state.query?'searchEmpty':'emptySessions')}</strong><p>${label(state.query?'searchHint':'emptySessionsBody')}</p></div>`;
     const more=state.hasMore?`<button class="button subtle wide" type="button" data-action="load-more" ${state.listLoading?'disabled':''}>${label(state.listLoading?'loading':'loadMore')}</button>`:'';
-    setHtml($('#session-list'),(list||empty)+more);
+    setHtml($('#session-list'),(list||empty)+more+`<p class="small muted session-list-scope">${h(t('loadedScope',{shown:entries.length,loaded:state.entries.length}))}</p>`);
   }
   function renderHeader() {
     if(!$('#session-name'))return;
     const current=entry(),config=current?.config;
     $('#session-name').textContent=state.selectedId?sessionTitle(current,state.selectedId):'EX Agent';
     $('#session-context').textContent=config?[t(config.profile),config.workspace||config.worker||t('noWorkspace')].join(' · '):t('tagline');
-    setHtml($('#task-pill'),state.view?pill(state.view.state):'');
+    setHtml($('#task-pill'),awaitingAdmissionView()?`<span class="pill">${label('phase_synchronizing')}</span>`:state.view?pill(state.view.state):'');
     const badge=$('#connection-badge');badge.className='connection-badge '+(state.connection==='connected'?'good':'bad');
     badge.title=t('connectionState')+': '+t(state.connection);
     badge.innerHTML=`<span class="status-dot"></span><span>${label(state.connection)}</span>`;
     $('[data-testid="session-options"]').disabled=!state.selectedId;
     for(const control of document.querySelectorAll('[data-action="new-session"]'))control.disabled=!state.catalog;
+  }
+  function togglePin(id) {
+    if(!safeId(id)||!state.entries.some(item=>item.config.id===id))return;
+    if(pinnedSessions.has(id))pinnedSessions.delete(id);else pinnedSessions.add(id);
+    writeStorage('localStorage','ex-agent:pins:v1',[...pinnedSessions]);renderSessions();
+  }
+  function showRunPanel(tab) {
+    state.inspector=true;state.inspectorTab=tab;state.tab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();
+  }
+  async function openSessionStatus(id) {
+    if(!safeId(id))return;
+    $('.shell')?.classList.remove('navigation-open');
+    const auth=state.authEpoch;
+    const pending=id===state.selectedId?syncSession(true,true):selectSession(id);
+    const selection=state.selectionEpoch;
+    await pending;
+    if(auth!==state.authEpoch||selection!==state.selectionEpoch||id!==state.selectedId||state.loadError)return;
+    if(state.view?.pending&&!awaitingAdmissionView()){reviewAction();return;}
+    if(state.view?.state==='completed'&&!awaitingAdmissionView())showRunPanel('results');
+    else if(state.view&&state.view.state!=='idle'||awaitingAdmissionView())showRunPanel('activity');
   }
   function renderLayout() {
     const workspace=$('#workspace'),inspector=$('#inspector');
@@ -344,35 +388,43 @@ function exAgentApp() {
     if(!view||view.id!==id||!SESSION_STATES.has(view.state)||typeof view.cleanup_confirmed!=='boolean')throw new RequestError('invalid_response',t('invalidResponse'));
     return view;
   }
-  async function syncSession(manual=false) {
-    if(!state.authenticated||!state.selectedId||state.syncing)return;
-    const id=state.selectedId,epoch=state.selectionEpoch,auth=state.authEpoch;state.syncing=true;
+  async function syncSession(manual=false,fresh=false) {
+    if(!state.authenticated||!state.selectedId||(state.syncing&&!fresh))return;
+    const id=state.selectedId,epoch=state.selectionEpoch,auth=state.authEpoch,sync=++state.syncEpoch,cursor=state.cursor;
+    const admitted=state.admittedRequests.get(id);state.syncing=true;
     try{
       const [view,page]=await Promise.all([
         request('/api/v1/sessions/'+id),
-        state.eventError?Promise.resolve(null):request('/api/v1/sessions/'+id+'/events?after='+state.cursor+'&limit=500')
+        state.eventError?Promise.resolve(null):request('/api/v1/sessions/'+id+'/events?after='+cursor+'&limit=500')
       ]);
-      if(epoch!==state.selectionEpoch||auth!==state.authEpoch)return;
+      if(epoch!==state.selectionEpoch||auth!==state.authEpoch||sync!==state.syncEpoch)return;
       state.view=validateView(view,id);const current=entry();if(current)current.view=view;
+      // This GET began after the accepted receipt. A different request can be a
+      // newer admission from another client; never wait forever for an old ID.
+      if(admitted&&state.admittedRequests.get(id)===admitted){
+        state.admittedRequests.delete(id);
+        if(view.request_id!==admitted.requestId)notify(t('sessionAdvanced'));
+      }
       state.connection='connected';state.loadError=null;
       let more=false;
       if(page){
         try{
-          const next=validateEventPage(page,id,state.cursor);more=page.has_more;
+          const next=validateEventPage(page,id,cursor);more=page.has_more;
           state.events.push(...page.events);state.cursor=next;
           if(state.events.length>12000){state.events.splice(0,state.events.length-12000);state.historyLimited=true;}
         }catch{state.eventError=true;notify(t('eventGap'));}
       }
+      if(!document.hidden)state.seenCursors.set(id,state.cursor);
       const control=state.uncertainActions.get(id);
       if(control&&view.request_id===control.requestId&&((control.action==='cancel'&&view.cleanup_confirmed&&!['running','waiting_approval','unknown'].includes(view.state))||((control.action==='approve'||control.action==='deny')&&view.pending?.fingerprint!==control.fingerprint)||control.action==='resume'&&view.state!=='unknown'))state.uncertainActions.delete(id);
       renderHeader();renderSessions();renderConversation(false);renderComposer();renderInspector();
-      if(more&&!state.eventError){state.syncing=false;setTimeout(()=>{if(epoch===state.selectionEpoch&&auth===state.authEpoch)syncSession();},20);}
+      if(more&&!state.eventError){state.syncing=false;setTimeout(()=>{if(epoch===state.selectionEpoch&&auth===state.authEpoch&&sync===state.syncEpoch)syncSession();},20);}
     }catch(error){
-      if(epoch!==state.selectionEpoch||auth!==state.authEpoch||error.code==='stale_context')return;
-      state.connection='disconnected';state.loadError=failureText(error);renderHeader();
+      if(epoch!==state.selectionEpoch||auth!==state.authEpoch||sync!==state.syncEpoch||error.code==='stale_context')return;
+      state.connection='disconnected';state.loadError=failureText(error);renderHeader();renderComposer();
       if(!state.events.length)renderConversation(true);
       if(manual)notify(failureText(error));
-    }finally{if(epoch===state.selectionEpoch&&auth===state.authEpoch)state.syncing=false;}
+    }finally{if(epoch===state.selectionEpoch&&auth===state.authEpoch&&sync===state.syncEpoch)state.syncing=false;}
   }
   function welcomeHtml() {
     return `<div class="welcome"><img class="welcome-emblem" src="/icon.svg" alt=""><div class="welcome-kicker">EX AGENT WORKSPACE</div><h1>${label('welcomeTitle')}</h1><p>${label('welcomeBody')}</p>
@@ -380,10 +432,16 @@ function exAgentApp() {
     </div>`;
   }
   function toolHtml(card) {
-    const output=card.output!==undefined?`<div class="tool-output"><h4>${label('viewOriginal')}</h4><pre tabindex="0">${h(formatJson(card.output))}</pre></div>`:'';
-    const args=card.arguments?`<div class="tool-output"><h4>${label('arguments')}</h4><pre tabindex="0">${h(card.arguments)}</pre></div>`:'';
+    const output=card.output!==undefined?`<div class="tool-output"><h4 class="tool-detail-label">${label('viewOriginal')}</h4><pre tabindex="0">${h(formatJson(card.output))}</pre></div>`:'';
+    const args=card.arguments?`<div class="tool-output"><h4 class="tool-detail-label">${label('arguments')}</h4><pre tabindex="0">${h(typeof card.arguments==='string'?card.arguments:formatJson(card.arguments))}</pre></div>`:'';
     const status=card.status??'planned';
-    return `<details class="tool-card" data-tool-id="${h(String(card.runId)+':'+card.callId)}"><summary>${icon('tool')}<strong>${h(card.name??t('tool'))}</strong><span class="pill state-${status==='error'?'error':status}">${h(t(status))}</span>${icon('chevron','class="chevron"')}</summary>${args}${output}</details>`;
+    let argumentsValue=card.arguments;
+    if(typeof argumentsValue==='string')try{argumentsValue=JSON.parse(argumentsValue);}catch{argumentsValue=null;}
+    const target=argumentsValue&&typeof argumentsValue==='object'&&!Array.isArray(argumentsValue)?(typeof argumentsValue.path==='string'?argumentsValue.path:typeof argumentsValue.command==='string'?argumentsValue.command:Array.isArray(argumentsValue.argv)&&argumentsValue.argv.every(value=>typeof value==='string')?argumentsValue.argv.join(' '):''):'';
+    const actual=card.output;
+    const value=actual&&typeof actual==='object'&&!Array.isArray(actual)?(Object.hasOwn(actual,'value')?actual.value:typeof actual.error==='string'?actual.error:actual):actual;
+    const brief=actual===undefined?'':String(typeof value==='string'?value:formatJson(value)??'').replace(/\s+/g,' ').slice(0,180);
+    return `<details class="tool-card" data-tool-id="${h(String(card.runId)+':'+card.callId)}" data-tool-run-id="${h(card.runId)}"><summary>${icon('tool')}<span class="tool-summary"><strong>${h(card.name??t('tool'))}</strong>${target?`<small>${h(target.replace(/\s+/g,' ').slice(0,180))}</small>`:''}${brief?`<small>${h(brief)}</small>`:''}</span><span class="pill state-${status==='error'?'error':status}">${h(t(status))}</span>${icon('chevron','class="chevron"')}</summary>${args}${output}</details>`;
   }
   function renderConversation(force=false) {
     const box=$('#conversation'),target=$('#transcript');if(!box||!target)return;
@@ -414,29 +472,35 @@ function exAgentApp() {
   function renderComposer() {
     if(!$('#prompt'))return;
     const current=entry(),config=current?.config,selected=Boolean(state.selectedId);
-    const connection=state.catalog?.connections.find(c=>c.id===config?.connection);
-    const model=connection?.model||config?.connection||t('chooseModel');
-    setHtml($('#model-control'),`${icon('spark')}<span>${h(model)}</span>${config?.profile?`<span class="pill">${h(t(config.profile))}</span>`:''}${icon('chevronDown')}`);
-    $('#model-control').disabled=!state.catalog;
-    const input=$('#prompt');input.placeholder=t(selected?'promptPlaceholder':'startPlaceholder');input.disabled=!selected||Boolean(currentSubmission())||state.busy;
-    const running=state.view?.state==='running';
+    const suggested=selected?config:availableContext().config;
+    const connection=state.catalog?.connections.find(c=>c.id===suggested?.connection);
+    const model=connection?.model||suggested?.connection||t('chooseModel');
+    setHtml($('#model-control'),`${icon('spark')}<span>${h(model)}</span>${suggested?.profile?`<span class="pill">${h(t(suggested.profile))}</span>`:''}${icon('chevronDown')}`);
+    $('#model-control').disabled=!state.catalog;$('#model-control').title=t(selected?'newWithSettings':'chooseContext');
+    $('#model-control').setAttribute('aria-label',t(selected?'newWithSettings':'chooseContext')+': '+model);
+    const input=$('#prompt');input.placeholder=t(selected?'promptPlaceholder':'startPlaceholder');input.disabled=Boolean(currentSubmission())||state.busy;
+    const running=state.view?.state==='running'&&!awaitingAdmissionView();
     setHtml($('#run-control'),running?button('stop','stop',{className:'danger send-button',icon:'stop',disabled:state.busy,testId:'stop-task'}):`<button type="submit" class="button primary send-button" data-testid="send-task" id="send-task">${label(state.busy?'sending':'send')}${icon('arrow')}</button>`);
     let banners='';
+    if(['disconnected','reconnecting'].includes(state.connection))banners+=`<div class="connection-notice">${icon('warning')}<div><strong>${label('connectionInterrupted')}</strong><p>${label('connectionDoesNotStop')}</p></div>${button('refresh','reconnectCheck',{icon:'refresh',testId:'reconnect-check',disabled:state.connection==='reconnecting'})}</div>`;
     const submission=currentSubmission();
     if(submission)banners+=`<div class="notice warning" data-testid="uncertain-submission">${icon('warning')}<div><strong>${label('uncertainTitle')}</strong><p>${label('uncertainBody')}</p>${button('check-receipt','checkReceipt',{icon:'refresh',testId:'check-receipt',disabled:state.busy})}</div></div>`;
-    if(state.view?.pending)banners+=`<div class="approval-banner">${icon('shield')}<div><strong>${label('approvalTitle')}</strong><small>${h(state.view.pending.tool_name)}</small></div>${button('review','review',{testId:'review-action'})}</div>`;
+    if(awaitingAdmissionView())banners+=`<div class="notice">${icon('refresh')}<div><strong>${label('acceptedSynchronizing')}</strong><p>${label('acceptedSynchronizingBody')}</p></div></div>`;
+    if(state.view?.pending&&!awaitingAdmissionView())banners+=`<div class="approval-banner">${icon('shield')}<div><strong>${label('approvalTitle')}</strong><small>${h(state.view.pending.tool_name)}</small></div>${button('review','review',{testId:'review-action'})}</div>`;
     if(state.uncertainActions.has(state.selectedId))banners+=`<div class="notice warning">${icon('warning')}<div><strong>${label('uncertainAction')}</strong>${button('refresh','refreshState',{icon:'refresh'})}</div></div>`;
-    if(state.view?.state==='unknown'&&!state.view?.pending)banners+=`<div class="notice warning">${icon('warning')}<div><strong>${label('unknown')}</strong><p>${label(state.view.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p>${button('resume','resume',{disabled:state.busy||Boolean(submission)})}</div></div>`;
+    if(state.view?.state==='unknown'&&!state.view?.pending&&!awaitingAdmissionView())banners+=`<div class="notice warning">${icon('warning')}<div><strong>${label('unknown')}</strong><p>${label(state.view.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p>${button('resume','resume',{disabled:state.busy||Boolean(submission)})}</div></div>`;
     setHtml($('#composer-banners'),banners);
+    const context=config?[`<span class="context-chip" title="${label('fixedBinding')}">${icon('lock')}<span>${label('boundContext')}</span></span>`,`<span class="context-chip" title="${h(config.workspace||config.worker||t('noWorkspace'))}">${icon(config.worker?'globe':'folder')}<span>${h(config.workspace||config.worker||t('noWorkspace'))}</span></span>`].join(''):`<span class="context-chip">${icon('spark')}<span>${label('draftFirstContext')}</span></span>`;
+    setHtml($('#composer-context'),context);
     const demo=$('#demo-note');demo.hidden=connection?.provider!=='mock';demo.textContent=t('demoNotice');
     updateSendAvailability();
   }
   function updateSendAvailability() {
     const send=$('#send-task'),input=$('#prompt');
     if(!send||!input)return;
-    const ready=state.view&&['idle','completed','failed','cancelled'].includes(state.view.state)&&state.view.cleanup_confirmed;
+    const ready=state.selectedId?state.view&&['idle','completed','failed','cancelled'].includes(state.view.state)&&state.view.cleanup_confirmed:Boolean(state.catalog?.connections.length);
     const length=utf8Length(input.value);
-    send.disabled=!state.selectedId||!ready||state.busy||Boolean(currentSubmission())||state.uncertainActions.has(state.selectedId)||!input.value.trim()||length>(state.catalog?.max_prompt_bytes??0);
+    send.disabled=!ready||state.busy||Boolean(currentSubmission())||Boolean(awaitingAdmissionView())||state.uncertainActions.has(state.selectedId)||!input.value.trim()||length>(state.catalog?.max_prompt_bytes??0);
     send.title=length>(state.catalog?.max_prompt_bytes??0)?t('promptTooLarge'):t('sendShortcut');
   }
   function resizeComposer(){const input=$('#prompt');if(!input)return;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,Math.min(isMobile()?window.innerHeight*.25:250,window.innerHeight*.3))+'px';}
@@ -445,30 +509,53 @@ function exAgentApp() {
     const names=language==='zh'?{run_started:'开始执行',user_message:'收到任务',model_requested:'请求模型',model_turn_received:'收到模型回复',run_resumed:'继续检查点',tool_started:'执行工具',tool_finished:'工具返回',tool_unknown:'工具结果待确认',run_finished:'执行结束',run_paused:'执行暂停',authorization_checked:'检查操作授权',context_prepared:'准备上下文',retry_waiting:'等待模型重试',model_failed:'模型请求失败'}:{run_started:'Run started',user_message:'Task received',model_requested:'Requesting model',model_turn_received:'Model response received',run_resumed:'Checkpoint resumed',tool_started:'Executing tool',tool_finished:'Tool result received',tool_unknown:'Tool outcome unknown',run_finished:'Run ended',run_paused:'Run paused',authorization_checked:'Action authorization checked',context_prepared:'Context prepared',retry_waiting:'Waiting to retry model',model_failed:'Model request failed'};
     return names[e.kind]??eventLabel(e);
   }
+  function runDiagnostics(projection) {
+    const requestId=awaitingAdmissionView()?.requestId??currentSubmission()?.requestId??state.view?.request_id;
+    return `<details class="diagnostics" data-diagnostic-key="run"><summary>${label('technicalDetails')}</summary><div class="info-label">${label('sessionId')}</div><div class="info-value mono">${h(state.selectedId)}</div>${requestId?`<div class="info-label">${label('requestId')}</div><div class="info-value mono">${h(requestId)}</div>`:''}${projection.runId!==null?`<div class="info-label">${label('runId')}</div><div class="info-value mono">${h(projection.runId)}</div>`:''}</details>`;
+  }
+  function runOverview(projection) {
+    const prompt=projection.events.find(item=>item.event.kind==='user_message')?.event.text??awaitingAdmissionView()?.prompt??currentSubmission()?.prompt;
+    const report=projection.report,phase=projection.phase;
+    const reason=report?.reason??projection.events.filter(item=>item.event.kind==='run_paused'||item.event.kind==='run_finished').at(-1)?.event.reason;
+    const duration=Number.isFinite(report?.elapsed_ms)&&report.elapsed_ms>=0?(report.elapsed_ms/1000).toFixed(1)+' s':null;
+    const stageIcon=['failed','unknown'].includes(phase)?'warning':phase==='completed'?'check':phase==='approval'?'shield':'activity';
+    return `<section class="run-overview" data-testid="current-run-summary" data-run-id="${projection.runId??''}">
+      <div class="run-overview-heading"><strong>${label('currentTask')}</strong>${icon(stageIcon)}</div>
+      ${typeof prompt==='string'&&prompt?`<p class="small readable">${h(prompt.slice(0,600))}${prompt.length>600?'…':''}</p>`:`<p class="small muted">${label(phase==='idle'?'noTaskYet':'taskSummaryPending')}</p>`}
+      <div class="run-stage" data-testid="current-run-stage">${icon(stageIcon)}<strong>${h(t('phase_'+phase))}</strong></div>
+      ${reason&&['failed','cancelled','unknown','approval'].includes(phase)?`<p class="small readable">${label('outcomeReason')}: ${h(reason)}</p>`:''}
+      ${phase==='unknown'?`<p class="small muted">${label(currentSubmission()?'uncertainBody':'unknownOutcomeHelp')}</p>`:''}
+      ${phase==='synchronizing'?`<p class="small muted">${label('runSynchronizingHelp')}</p>`:''}
+      <div class="run-stats"><span>${h(t('currentToolCount',{count:projection.tools.length}))}</span>${duration?`<span>${label('time')} <strong>${h(duration)}</strong></span>`:''}${Number.isSafeInteger(report?.stats?.attempts)?`<span>${label('requests')} <strong>${report.stats.attempts}</strong></span>`:''}</div>
+      ${runDiagnostics(projection)}
+    </section>`;
+  }
   function renderInspector() {
     const target=$('#inspector-content');if(!target)return;
+    const openDetails=new Set([...target.querySelectorAll('details[open]')].map(node=>node.dataset.toolId??node.dataset.diagnosticKey));
+    const show=html=>{setHtml(target,html);for(const node of target.querySelectorAll('details'))if(openDetails.has(node.dataset.toolId??node.dataset.diagnosticKey))node.open=true;};
     setHtml($('#inspector-tabs'),['details','activity','results'].map(name=>`<button type="button" class="inspector-tab ${state.inspectorTab===name?'active':''}" data-action="inspector-tab" data-tab="${name}" aria-pressed="${state.inspectorTab===name}">${label(name)}</button>`).join(''));
-    const current=entry(),view=state.view;
-    if(!state.selectedId){setHtml(target,`<div class="empty-panel">${icon('panel')}${label('selectSession')}</div>`);return;}
+    const current=entry(),view=awaitingAdmissionView()?null:state.view,projection=currentProjection();
+    if(!state.selectedId){show(`<div class="empty-panel">${icon('panel')}${label('selectSession')}</div>`);return;}
     if(state.inspectorTab==='activity'){
-      const events=state.events.filter(item=>item.event.kind!=='model').slice(-70).reverse();
-      setHtml(target,events.length?`<div class="kicker section-kicker">${h(t('eventCount',{count:state.cursor}))}</div><ol class="activity-list">${events.map(item=>`<li class="activity-item"><strong>${h(friendlyEvent(item))}</strong><span>#${item.sequence} · run ${item.run_id} · turn ${item.turn_id}</span>${item.event.name?`<span>${h(item.event.name)}</span>`:''}</li>`).join('')}</ol>`:`<div class="empty-panel">${icon('activity')}${label('noActivity')}</div>`);
+      const events=projection.events.filter(item=>item.event.kind!=='model').slice(-70).reverse();
+      show(runOverview(projection)+`<p class="result-scope">${label('currentRunScope')}</p>`+(events.length?`<div class="kicker section-kicker">${h(t('eventCount',{count:projection.events.length}))}</div><ol class="activity-list">${events.map(item=>`<li class="activity-item"><strong>${h(friendlyEvent(item))}</strong>${item.event.name?`<span>${h(item.event.name)}</span>`:''}<details class="diagnostics" data-diagnostic-key="event-${item.sequence}"><summary>${label('technicalDetails')}</summary><span>#${item.sequence} · run ${item.run_id} · turn ${item.turn_id}</span></details></li>`).join('')}</ol>`:`<div class="empty-panel">${icon('activity')}${label('noActivity')}</div>`));
       return;
     }
     if(state.inspectorTab==='results'){
-      const results=state.cards.filter(c=>c.kind==='tool'&&c.output!==undefined);
-      setHtml(target,`<div class="result-output">${view?.report?.final_answer?`<div class="kicker section-kicker">${label('finalAnswer')}</div><div class="message-body">${markdown(view.report.final_answer,t('copyCode'))}</div>`:''}${results.length?`<div class="kicker result-kicker">${label('toolResults')}</div>${results.map(toolHtml).join('')}`:''}${!results.length&&!view?.report?.final_answer?`<div class="empty-panel">${icon('box')}${label('noResults')}</div>`:''}</div>`);
+      const answer=projection.report?.final_answer;
+      show(runOverview(projection)+`<p class="result-scope">${label('currentRunScope')}</p><div class="result-output">${answer?`<div class="kicker section-kicker">${label('finalAnswer')}</div><div class="message-body" data-testid="current-run-answer">${markdown(answer,t('copyCode'))}</div><div class="result-actions">${button('copy-result','copyAnswer',{icon:'copy',testId:'copy-result'})}</div>`:''}<div data-testid="current-run-tools">${projection.tools.length?`<div class="kicker result-kicker">${label('toolResults')}</div>${projection.tools.map(toolHtml).join('')}`:''}</div>${!projection.tools.length&&!answer?`<div class="empty-panel">${icon('box')}${label('noResults')}</div>`:''}</div>`);
       return;
     }
     const config=current?.config;
-    const report=view?.report;
+    const report=projection.report;
     const stats=report?.stats??{};
     const statNumber=value=>Number.isSafeInteger(value)?new Intl.NumberFormat(language).format(value):t('usageUnknown');
     const usageKnown=stats.unreported_attempts===0&&stats.incomplete_usage_attempts===0;
-    setHtml(target,`<div class="info-card"><h3>${label('taskState')}</h3>${view?pill(view.state):label('loading')}<p>${label(view?.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p></div>
+    show(`${runOverview(projection)}<div class="info-card"><h3>${label('taskState')}</h3>${view?pill(view.state):label('phase_synchronizing')}<p>${label(view?.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p></div>
       <div class="info-card"><h3>${label('scopeDetails')}</h3><div class="info-label">${label('model')}</div><div class="info-value">${h(config?.connection??t('usageUnknown'))}</div><div class="info-label">${label('profile')}</div><div class="info-value">${h(config?t(config.profile):t('usageUnknown'))}</div><div class="info-label">${label('environment')}</div><div class="info-value mono">${h(config?.workspace||config?.worker||t('noWorkspace'))}</div></div>
       <div class="info-card"><h3>${label('results')}</h3>${report?`<div class="info-row"><span>${label('time')}</span><span>${Number.isFinite(Number(report.elapsed_ms))?(Number(report.elapsed_ms)/1000).toFixed(1)+' s':label('usageUnknown')}</span></div><div class="info-row"><span>${label('requests')}</span><span>${h(statNumber(stats.attempts))}</span></div><div class="info-row"><span>${label('inputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_input_tokens:undefined))}</span></div><div class="info-row"><span>${label('outputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_output_tokens:undefined))}</span></div>`:`<p>${label('noReport')}</p>`}</div>
-      <div class="info-label">${label('sessionId')}</div><div class="info-value mono">${h(state.selectedId)}</div>${view?.request_id?`<div class="info-label">${label('requestId')}</div><div class="info-value mono">${h(view.request_id)}</div>`:''}`);
+      <p class="result-scope">${label('fixedBinding')}</p>`);
   }
   function showModal(kind,title,body,{subtitle='',footer='',focus,context=null}={}) {
     if(modal.open)closeModal(false);
@@ -495,76 +582,108 @@ function exAgentApp() {
     if(shouldRestore&&state.opener?.isConnected)state.opener.focus();
     state.opener=null;
   }
-  function createOptions(preferredProfile=null) {
+  function availableContext(preferredProfile=null,base=rememberedContext) {
+    const catalog=state.catalog;
+    if(!catalog)return {config:null,environment:'',fallback:false};
+    const source=base&&typeof base==='object'?base:null;
+    const connection=catalog.connections.some(item=>item.id===source?.connection)?source.connection:catalog.connections[0]?.id;
+    const profile=catalog.profiles.includes(preferredProfile)?preferredProfile:catalog.profiles.includes(source?.profile)?source.profile:catalog.profiles[0];
+    let environment='';
+    if(typeof source?.workspace==='string'&&catalog.workspaces.includes(source.workspace))environment='workspace:'+source.workspace;
+    else if(typeof source?.worker==='string'&&catalog.workers.includes(source.worker))environment='worker:'+source.worker;
+    else if(profile==='basic')environment='none';
+    else if(catalog.workspaces.length)environment='workspace:'+catalog.workspaces[0];
+    else if(catalog.workers.length)environment='worker:'+catalog.workers[0];
+    const fallback=Boolean(source&&(connection!==source.connection||(!preferredProfile&&profile!==source.profile)||(source.workspace&&!catalog.workspaces.includes(source.workspace))||(source.worker&&!catalog.workers.includes(source.worker))));
+    return {config:{connection,profile,workspace:environment.startsWith('workspace:')?environment.slice(10):null,worker:environment.startsWith('worker:')?environment.slice(7):null},environment,fallback};
+  }
+  function createOptions(preferredProfile=null,{submitDraft=false,inheritCurrent=false}={}) {
     const catalog=state.catalog;if(!catalog){notify(t('networkError'));return;}
     if(!catalog.connections.length){notify(t('noAvailableModel'));return;}
-    const current=entry()?.config;
-    const chosenProfile=catalog.profiles.includes(preferredProfile)?preferredProfile:(current?.profile??catalog.profiles[0]);
+    saveDraft();
+    const sourceKey=inheritCurrent&&state.selectedId?state.selectedId:'@new';
+    const draft=typeof state.drafts[sourceKey]==='string'?state.drafts[sourceKey]:'';
+    const source=entry()?.config??rememberedContext;
+    const defaults=availableContext(preferredProfile,source),chosen=defaults.config;
+    const context={id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch,sourceSessionId:state.selectedId,sourceKey,draft,submitDraft:submitDraft&&Boolean(draft.trim()),submitAttempted:false};
     const body=`<form id="new-session-form">
-      <div class="field"><label for="session-model">${label('model')}</label><select id="session-model" data-testid="session-model">${catalog.connections.map(c=>`<option value="${h(c.id)}" ${c.id===current?.connection?'selected':''}>${h(c.model)} · ${h(c.id)}${c.provider==='mock'?' · '+label('demoModel'):''}</option>`).join('')}</select></div>
-      <div class="field"><label for="session-profile">${label('profile')}</label><select id="session-profile" data-testid="session-profile">${catalog.profiles.map(profile=>`<option value="${h(profile)}" ${profile===chosenProfile?'selected':''}>${h(t(profile))}</option>`).join('')}</select></div>
+      ${draft?`<div class="task-preview" data-testid="task-preview"><strong>${label(context.submitDraft?'taskToSend':'draftForNewSession')}</strong><pre>${h(draft.slice(0,4000))}</pre>${draft.length>4000?`<p class="small muted">${label('previewTruncated')}</p>`:''}</div>`:''}
+      ${source?`<p class="small muted readable" data-testid="context-defaults">${label(defaults.fallback?'contextUnavailable':'contextRemembered')}</p>`:''}
+      <div class="field"><label for="session-model">${label('model')}</label><select id="session-model" data-testid="session-model">${catalog.connections.map(c=>`<option value="${h(c.id)}" ${c.id===chosen.connection?'selected':''}>${h(c.model)} · ${h(c.id)}${c.provider==='mock'?' · '+label('demoModel'):''}</option>`).join('')}</select></div>
+      <div class="field"><label for="session-profile">${label('profile')}</label><select id="session-profile" data-testid="session-profile">${catalog.profiles.map(profile=>`<option value="${h(profile)}" ${profile===chosen.profile?'selected':''}>${h(t(profile))}</option>`).join('')}</select></div>
       <div class="field"><label for="session-environment">${label('environment')}</label><select id="session-environment" data-testid="session-environment"></select><small id="environment-help"></small></div>
       <div id="create-error" class="form-error" role="alert" hidden></div>
       <p class="small muted">${label('sessionBinding')}</p>
     </form>`;
-    showModal('new-session',t('newSession'),body,{subtitle:t('newSessionHint'),footer:button('close-modal','cancel')+button('create-session','createSession',{className:'primary',testId:'create-session'}),focus:'.modal-header [data-action="close-modal"]',context:{id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch}});
-    const updateEnvironments=()=>{
+    showModal('new-session',t('newSession'),body,{subtitle:t(context.submitDraft?'confirmTaskContext':'newSessionHint'),footer:button('close-modal','cancel')+button('create-session',context.submitDraft?'createAndSend':'createSession',{className:'primary',testId:'create-session'}),focus:'.modal-header [data-action="close-modal"]',context});
+    const updateEnvironments=(initial=false)=>{
       const profile=$('#session-profile').value,select=$('#session-environment');
-      const previous=select.value;
+      const previous=initial?defaults.environment:select.value;
       const options=[];
       if(profile==='basic')options.push({value:'none',text:t('noWorkspace')});
-      catalog.workspaces.forEach((path,index)=>options.push({value:'workspace:'+index,text:t('localWorkspace')+' · '+path}));
-      catalog.workers.forEach((worker,index)=>options.push({value:'worker:'+index,text:t('worker')+' · '+worker}));
+      catalog.workspaces.forEach(path=>options.push({value:'workspace:'+path,text:t('localWorkspace')+' · '+path}));
+      catalog.workers.forEach(worker=>options.push({value:'worker:'+worker,text:t('worker')+' · '+worker}));
       select.innerHTML=options.map(item=>`<option value="${h(item.value)}">${h(item.text)}</option>`).join('');
       if(options.some(item=>item.value===previous))select.value=previous;
       $('#environment-help').textContent=options.length?t('hostConfiguration'):t('noAvailableEnvironment');
       $('[data-testid="create-session"]').disabled=!options.length;
     };
-    $('#session-profile').addEventListener('change',updateEnvironments);
-    $('#new-session-form').addEventListener('submit',event=>{event.preventDefault();createSession();});updateEnvironments();
+    $('#session-profile').addEventListener('change',()=>updateEnvironments());
+    $('#new-session-form').addEventListener('submit',event=>{event.preventDefault();createSession();});updateEnvironments(true);
   }
   async function createSession() {
-  const context=state.modalContext;
-  if(modal.dataset.kind!=='new-session'||!context||context.auth!==state.authEpoch||state.busy)return;
-  const connection=$('#session-model').value,profile=$('#session-profile').value,value=$('#session-environment').value;
-  const catalog=state.catalog;if(!catalog.connections.some(c=>c.id===connection)||!catalog.profiles.includes(profile))return;
-  let workspace=null,worker=null;
-  if(value.startsWith('workspace:'))workspace=catalog.workspaces[Number(value.split(':')[1])];
-  else if(value.startsWith('worker:'))worker=catalog.workers[Number(value.split(':')[1])];
-  else if(value!=='none'||profile!=='basic')return;
-  const id=context.id,config={id,workspace,profile,connection,worker};
-  const draft=typeof state.drafts['@new']==='string'?state.drafts['@new']:'';
-  const auth=state.authEpoch,selection=state.selectionEpoch;
-  const ownsModal=()=>modal.open&&state.modalContext===context&&modal.dataset.kind==='new-session';
-  state.busy=true;const submit=$('[data-testid="create-session"]');submit.disabled=true;
-  async function accepted(view){
-    if(auth!==state.authEpoch)return;
-    const existing=state.entries.find(item=>item.config.id===id);
-    if(existing)existing.view=view;
-    else state.entries.unshift({config,view,last_prompt:null,event_cursor:0,metadata:{title:null,archived:false,revision:0}});
-    if(draft)state.drafts[id]=draft;
-    delete state.drafts['@new'];writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
-    state.busy=false;renderSessions();
-    if(ownsModal()&&selection===state.selectionEpoch){closeModal(false);await selectSession(id);$('#prompt')?.focus();}
-    notify(t('sessionCreated'));
-  }
-  try{
-    await accepted(validateView(await request('/api/v1/sessions',{method:'POST',body:config}),id));
-  }catch(error){
-    if(auth!==state.authEpoch||error.code==='stale_context')return;
-    if(error.code==='transport_unknown'||error.code==='invalid_response'||error.status>=500){
-      try{await accepted(validateView(await request('/api/v1/sessions/'+id),id));return;}catch{}
+    const context=state.modalContext;
+    if(!modal.open||modal.dataset.kind!=='new-session'||!context||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch||state.busy)return;
+    const connection=$('#session-model').value,profile=$('#session-profile').value,value=$('#session-environment').value;
+    const catalog=state.catalog;if(!catalog.connections.some(c=>c.id===connection)||!catalog.profiles.includes(profile))return;
+    let workspace=null,worker=null;
+    if(value.startsWith('workspace:')){workspace=value.slice(10);if(!catalog.workspaces.includes(workspace))return;}
+    else if(value.startsWith('worker:')){worker=value.slice(7);if(!catalog.workers.includes(worker))return;}
+    else if(value!=='none'||profile!=='basic')return;
+    const id=context.id,config={id,workspace,profile,connection,worker};
+    const draft=context.draft;
+    const auth=state.authEpoch,selection=state.selectionEpoch;
+    const ownsModal=()=>modal.open&&state.modalContext===context&&modal.dataset.kind==='new-session';
+    state.busy=true;const submit=$('[data-testid="create-session"]');submit.disabled=true;
+    const choices=[...modal.querySelectorAll('#new-session-form select')];for(const choice of choices)choice.disabled=true;
+    async function accepted(view){
+      if(auth!==state.authEpoch)return;
+      const canNavigate=ownsModal()&&selection===state.selectionEpoch&&state.selectedId===context.sourceSessionId;
+      const existing=state.entries.find(item=>item.config.id===id);
+      if(existing)existing.view=view;
+      else state.entries.unshift({config,view,last_prompt:null,event_cursor:0,metadata:{title:null,archived:false,revision:0}});
+      rememberedContext={connection,profile,workspace,worker};writeStorage('localStorage','ex-agent:context:v1',rememberedContext);
+      if(draft&&!Object.hasOwn(state.drafts,id))state.drafts[id]=draft;
+      writeStorage('sessionStorage','ex-agent:drafts',state.drafts);renderSessions();
+      if(!canNavigate){notify(t('sessionCreated'));return;}
+      closeModal(false);
+      const selected=selectSession(id),newSelection=state.selectionEpoch;
+      if(context.sourceKey==='@new'&&state.drafts['@new']===draft){delete state.drafts['@new'];writeStorage('sessionStorage','ex-agent:drafts',state.drafts);}
+      await selected;
+      if(auth!==state.authEpoch||newSelection!==state.selectionEpoch||state.selectedId!==id)return;
+      if(context.submitDraft&&!context.submitAttempted&&currentDraft()===draft&&!state.loadError&&state.view?.state==='idle'&&state.view.cleanup_confirmed){
+        context.submitAttempted=true;state.busy=false;
+        await submitTask();
+      }else{notify(t(context.submitDraft?'createdDraftOnly':'sessionCreated'));$('#prompt')?.focus();}
     }
-    const errorNode=ownsModal()?modal.querySelector('#create-error'):null;
-    if(errorNode){errorNode.textContent=failureText(error);errorNode.hidden=false;}else notify(failureText(error));
-  }finally{if(auth===state.authEpoch){state.busy=false;if(submit.isConnected&&ownsModal())submit.disabled=false;renderComposer();}}
-}
+    try{
+      await accepted(validateView(await request('/api/v1/sessions',{method:'POST',body:config}),id));
+    }catch(error){
+      if(auth!==state.authEpoch||error.code==='stale_context')return;
+      if(error.code==='transport_unknown'||error.code==='invalid_response'||error.status>=500){
+        try{await accepted(validateView(await request('/api/v1/sessions/'+id),id));return;}catch{}
+      }
+      const errorNode=ownsModal()?modal.querySelector('#create-error'):null;
+      if(errorNode){errorNode.textContent=failureText(error);errorNode.hidden=false;}else notify(failureText(error));
+    }finally{if(auth===state.authEpoch){state.busy=false;if(submit.isConnected&&ownsModal()){submit.disabled=false;for(const choice of choices)choice.disabled=false;}renderComposer();}}
+  }
   async function submitTask() {
-    const input=$('#prompt');if(!input||state.busy||!state.selectedId)return;
-    if(currentSubmission()||state.uncertainActions.has(state.selectedId)){notify(t('noActionsWhileUncertain'));return;}
+    const input=$('#prompt');if(!input||state.busy)return;
+    if(currentSubmission()||awaitingAdmissionView()||state.uncertainActions.has(state.selectedId)){notify(t('noActionsWhileUncertain'));return;}
     const prompt=input.value;
     if(!prompt.trim()){notify(t('emptyPrompt'));return;}
     if(utf8Length(prompt)>(state.catalog?.max_prompt_bytes??0)){notify(t('promptTooLarge'));return;}
+    if(!state.selectedId){createOptions(null,{submitDraft:true});return;}
     if(!state.view||!['idle','completed','failed','cancelled'].includes(state.view.state)||!state.view.cleanup_confirmed)return;
     const id=state.selectedId,requestId=newId('run'),epoch=state.selectionEpoch,auth=state.authEpoch;
     const submission={sessionId:id,requestId,prompt};
@@ -573,14 +692,26 @@ function exAgentApp() {
       const receipt=await request('/api/v1/sessions/'+id+'/runs',{method:'POST',body:{request_id:requestId,prompt}});
       if(auth!==state.authEpoch)return;
       if(receipt.session_id!==id||receipt.request_id!==requestId||typeof receipt.already_exists!=='boolean')throw new RequestError('invalid_response',t('invalidResponse'));
-      delete state.submissions[id];rememberSubmissions();state.drafts[id]='';writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
-      const current=state.entries.find(item=>item.config.id===id);if(current)current.last_prompt=prompt;
-      if(epoch===state.selectionEpoch){input.value='';await syncSession(true);}
+      recordAdmission(submission);
+      if(epoch===state.selectionEpoch){if(input.value===prompt)input.value='';await syncSession(true,true);}
     }catch(error){
       if(error.code!=='stale_context'&&isPreAdmissionRefusal(error)&&state.submissions[id]===submission){delete state.submissions[id];rememberSubmissions();}
       if(auth!==state.authEpoch||error.code==='stale_context')return;
       notify(failureText(error));
     }finally{if(auth===state.authEpoch){state.busy=false;if(epoch===state.selectionEpoch){renderComposer();resizeComposer();}renderSessions();}}
+  }
+  function recordAdmission(submission) {
+    const id=submission.sessionId;
+    state.admittedRequests.set(id,{requestId:submission.requestId,prompt:submission.prompt});
+    delete state.submissions[id];rememberSubmissions();
+    if(state.drafts[id]===submission.prompt)state.drafts[id]='';
+    writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+    const current=state.entries.find(item=>item.config.id===id);if(current)current.last_prompt=submission.prompt;
+    if(state.selectedId===id){
+      // Invalidate reads started before this receipt, including their finally.
+      state.syncEpoch++;state.syncing=false;state.view=null;
+      renderHeader();renderComposer();renderInspector();renderSessions();
+    }
   }
   async function checkReceipt() {
     const submission=currentSubmission();if(!submission||state.busy)return;
@@ -589,19 +720,20 @@ function exAgentApp() {
       const receipt=await request('/api/v1/sessions/'+submission.sessionId+'/requests/'+submission.requestId);
       if(auth!==state.authEpoch)return;
       if(!receiptMatches(receipt,submission)){notify(t('receiptMismatch'));return;}
-      delete state.submissions[submission.sessionId];rememberSubmissions();
-      state.drafts[submission.sessionId]='';writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
-      if(epoch===state.selectionEpoch){$('#prompt').value='';notify(t('receiptFound'));await syncSession(true);}
+      recordAdmission(submission);
+      if(epoch===state.selectionEpoch){if($('#prompt').value===submission.prompt)$('#prompt').value='';notify(t('receiptFound'));await syncSession(true,true);}
     }catch(error){if(auth===state.authEpoch&&error.code!=='stale_context')notify(error.status===404?t('receiptMissing'):failureText(error));}
     finally{if(auth===state.authEpoch){state.busy=false;if(epoch===state.selectionEpoch)renderComposer();}}
   }
   function reviewAction() {
+    if(awaitingAdmissionView()||currentSubmission())return;
     const pending=state.view?.pending;if(!pending||!state.view?.request_id)return;
     const context={id:state.selectedId,requestId:state.view.request_id,fingerprint:pending.fingerprint,auth:state.authEpoch};
     const body=`<div class="approval-detail"><div class="info-label">${label('tool')}</div><div class="info-value"><strong>${h(pending.tool_name)}</strong></div><div class="info-label">${label('environment')}</div><div class="info-value mono">${h(pending.environment_id)}</div>${pending.workspace?`<div class="info-label">${label('localWorkspace')}</div><div class="info-value mono">${h(pending.workspace)}</div>`:''}<div class="info-label">${label('fingerprint')}</div><div class="info-value mono">${h(pending.fingerprint)}</div></div><div class="field"><label>${label('arguments')}</label><pre tabindex="0" data-testid="approval-arguments">${h(formatJson(pending.arguments))}</pre></div><p class="small muted">${label('noPermissionEscalation')}</p><div id="action-error" role="alert" class="form-error" hidden></div>`;
     showModal('approval',t('approvalTitle'),body,{subtitle:t('approvalBody'),footer:button('deny','deny',{className:'danger left',testId:'deny-action'})+button('close-modal','cancel')+button('approve','approve',{className:'primary',testId:'approve-action'}),context});
   }
   function confirmControl(action) {
+    if(awaitingAdmissionView()||currentSubmission())return;
     if(!state.view?.request_id)return;
     const context={id:state.selectedId,requestId:state.view.request_id,auth:state.authEpoch};
     showModal(action,t(action==='cancel'?'stopTitle':'resumeTitle'),`<p class="small muted readable">${label(action==='cancel'?'cancelHelp':'resumeBody')}</p><div id="action-error" class="form-error" role="alert" hidden></div>`,{footer:button('close-modal','cancel')+button('execute-control',action==='cancel'?'confirmStop':'resumeAction',{className:action==='cancel'?'danger':'primary'}),context:{...context,action}});
@@ -610,7 +742,7 @@ function exAgentApp() {
   const context=state.modalContext;
   if(!context||context.auth!==state.authEpoch||context.id!==state.selectedId||context.requestId!==state.view?.request_id){notify(t('staleSession'));closeModal();return;}
   if(['approve','deny'].includes(action)&&state.view.pending?.fingerprint!==context.fingerprint){notify(t('approvalChanged'));closeModal();return;}
-  if(state.busy||currentSubmission()||state.uncertainActions.has(context.id)){notify(t('noActionsWhileUncertain'));return;}
+  if(state.busy||currentSubmission()||awaitingAdmissionView()||state.uncertainActions.has(context.id)){notify(t('noActionsWhileUncertain'));return;}
   const ownsModal=()=>modal.open&&state.modalContext===context;
   state.busy=true;for(const b of modal.querySelectorAll('button'))b.disabled=true;
   const body={request_id:context.requestId};if(context.fingerprint)body.fingerprint=context.fingerprint;
@@ -620,7 +752,7 @@ function exAgentApp() {
     const item=state.entries.find(item=>item.config.id===context.id);if(item)item.view=view;
     if(state.selectedId===context.id)state.view=view;
     if(ownsModal())closeModal(false);
-    if(state.selectedId===context.id)await syncSession(true);
+    if(state.selectedId===context.id)await syncSession(true,true);
     renderSessions();
   }catch(error){
     if(context.auth!==state.authEpoch||error.code==='stale_context')return;
@@ -750,8 +882,16 @@ function exAgentApp() {
     catch(error){notify(failureText(error));if(button?.isConnected)button.disabled=false;}
   }
   async function refresh() {
-    if(!state.authenticated)return;
-    try{acceptBootstrap(await request('/api/bootstrap',{auth:false}));if(!state.authenticated){requireAuthentication();return;}if(!state.catalog){await enterWorkspace();return;}await reloadSessions();await syncSession(true);}catch(error){if(error.code!=='stale_context')notify(failureText(error));}
+    if(!state.authenticated||state.connection==='reconnecting')return;
+    const auth=state.authEpoch;state.connection='reconnecting';renderHeader();renderComposer();
+    try{
+      acceptBootstrap(await request('/api/bootstrap',{auth:false}));
+      if(!state.authenticated){requireAuthentication();return;}
+      if(!state.catalog){await enterWorkspace();return;}
+      await reloadSessions();await syncSession(true,true);
+      if(auth===state.authEpoch&&!state.selectedId)state.connection='connected';
+    }catch(error){if(auth===state.authEpoch&&error.code!=='stale_context'){state.connection='disconnected';notify(failureText(error));}}
+    finally{if(auth===state.authEpoch){renderHeader();renderComposer();}}
   }
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[href]');
@@ -764,7 +904,8 @@ function exAgentApp() {
     const target=event.target.closest('[data-action]');if(!target||target.disabled)return;
     const action=target.dataset.action;
     const handlers={
-      'new-session':()=>createOptions(),'create-session':createSession,'select-session':()=>selectSession(target.dataset.session),
+      'new-session':()=>createOptions(null,{inheritCurrent:target.id==='model-control'}),'create-session':createSession,'select-session':()=>selectSession(target.dataset.session),
+      'pin-session':()=>togglePin(target.dataset.session),'session-status':()=>openSessionStatus(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
       'settings':settings,'command':commandPalette,'close-modal':()=>closeModal(),
       'open-navigation':()=>{$('.shell')?.classList.add('navigation-open');$('#session-search')?.focus();},
@@ -778,6 +919,7 @@ function exAgentApp() {
       'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
       'copy-code':()=>clipboard(target.closest('.code-block').querySelector('pre code').textContent),
       'copy-message':()=>{const card=state.cards[Number(target.dataset.index)];if(card)clipboard(card.text??'');},
+      'copy-result':()=>{const answer=currentProjection().report?.final_answer;if(typeof answer==='string'&&answer)clipboard(answer);},
       'copy-preview':()=>{const node=$('#text-preview');if(node)clipboard(node.value);},
       'select-preview':()=>{const node=$('#text-preview');if(node){node.focus();node.select();}},
       'jump-latest':()=>{const box=$('#conversation');box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;},
@@ -797,6 +939,7 @@ function exAgentApp() {
   modal.addEventListener('click',event=>{if(event.target===modal){const box=modal.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closeModal();}});
   function onHistory(){
     const route=parseRoute(location.hash);
+    closeModal(false);
     if(route.session&&route.session!==state.selectedId){selectSession(route.session,false).then(()=>{const latest=parseRoute(location.hash);if(latest.session===state.selectedId){state.tab=latest.view;renderLayout();renderInspector();}});}
     else if(!route.session&&state.selectedId){saveDraft();state.selectionEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.syncing=false;state.tab=route.view;if($('#prompt'))$('#prompt').value=currentDraft();renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();}
     else{state.tab=route.view;renderLayout();renderInspector();}
@@ -809,7 +952,7 @@ function exAgentApp() {
   async function poll(){
     if(state.authenticated&&!document.hidden){
       await syncSession();
-      if(Date.now()-state.lastListRefresh>10000)try{await reloadSessions();}catch(error){if(error.code!=='stale_context'){state.connection='disconnected';renderHeader();}}
+      if(Date.now()-state.lastListRefresh>10000)try{await reloadSessions();}catch(error){if(error.code!=='stale_context'){state.connection='disconnected';renderHeader();renderComposer();}}
     }
     setTimeout(poll,state.view?.state==='running'?800:2000);
   }

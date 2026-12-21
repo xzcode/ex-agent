@@ -16,7 +16,8 @@ from release_support import WEB_FILES, json_loads, require, require_release_iden
 REQUIRED_BROWSER_CASES = {
     "login-and-host-boundaries", "create-run-and-transcript", "two-device-session-sync",
     "metadata-and-archive", "exact-action-approval", "lost-response-receipt",
-    "mobile-and-keyboard-layout",
+    "mobile-and-keyboard-layout", "pagination-and-stale-modal",
+    "draft-first-and-context", "pinned-session-navigation", "current-run-results",
 }
 
 

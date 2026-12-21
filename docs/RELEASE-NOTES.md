@@ -1,38 +1,42 @@
-# EX Agent 1.1.0-rc.1
+# EX Agent 1.1.0-rc.2
 
-本候选版引入 EX Agent 自己的桌面、Web、Android 和 iOS 客户端，推进 M31–M38 产品阶段。客户端直接连接本仓库服务，原 M11–M30 引擎、持久化与精确审批继续共用。完整发布必须通过当前提交的工程、真实界面与原生安装验收；候选版保留 prerelease 标记。
+本候选版围绕日常任务的开始、查找和结果查看，推进 M39–M41 体验改进。EX Agent 的 Web、Windows、macOS、Linux、Android 和 iOS 共用更新后的工作台；各平台仍须通过本次源码的实际应用任务和产物核验后才公开发布。
 
-本文件记录本候选版的实现与交付范围。各平台是否已通过安装、界面和认证任务验收，以该次构建的验收记录及分发清单为准；发布流水线只有在同一提交的全部强制产物通过后才公开候选版。里程碑状态见 [ENGINE_ROADMAP.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/ENGINE_ROADMAP.md)。
+下载安装与模型／宿主配置见[客户端快速开始](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.2/docs/CLIENT-QUICKSTART.md)。完整范围与验收要求见 [M39–M41 计划](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.2/docs/M39-M41-PLAN.md)。本版仍为 prerelease。
 
-下载安装与模型、宿主配置见[客户端快速开始](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/CLIENT-QUICKSTART.md)。原始界面截图与产物校验清单随 Release 附件提供。
+## 更顺畅地开始任务
 
-## 独立工作台与交互
+- 首页可以先写需求，发送时确认模型、Profile 与执行环境，再创建会话并提交任务。
+- 也可先创建空会话，再填写并发送；原有桌面和手机操作保持兼容。
+- 新任务沿用当前或最近成功的模型与环境选择。工作区按真实路径、Worker 按真实 ID 校验，宿主目录变化不会把旧索引解释成另一个环境。
+- 调整已有会话的模型或环境时，明确说明会创建新会话，保留尚未发送的草稿。
+- 取消配置、切到其他会话或失去认证后，不会把此前草稿自动发送到新的上下文。
 
-- 新建会话可以选择宿主允许的模型连接、Profile 和执行环境。默认离线模型明确标注，真实模型凭据留在宿主。
-- 会话列表支持搜索、状态筛选、命名与归档；Command/Ctrl+K 快速查找，输入区支持 Command/Ctrl+Enter 与中文输入法保护。
-- 对话、工具活动、结果和确切动作审批具有独立视图；手机布局提供任务、对话、活动、结果入口。
-- 亮色／深色与中英文界面共用同一套组件，布局适配桌面、手机和较短屏幕。
-- 同一服务的会话与持久事件可以在多设备读取。并发名称修改采用 revision 检查，归档不会取消任务。
-- 提交确认丢失时保留原请求并查询持久回执，未知结果不自动重发；旧页面、旧弹窗与过期历史请求不会覆盖新的交互状态。
+## 更快找到需要处理的任务
 
-## 独立桌面及手机工程
+- 常用会话可以置顶；列表按置顶与其他任务组织。
+- 状态筛选显示当前已加载范围的数量，继续加载后计数随之更新。
+- 从状态按钮直接进入待审批动作、执行活动或本轮结果。进入审批详情不会自动批准动作。
+- 任务入口、模型和环境标签、工具摘要与结果操作统一适配桌面、手机和短屏。
 
-Windows、macOS Intel/Apple Silicon 和 Linux x86_64 桌面包捆绑自己的服务及 Web 资源。每次启动使用一次性本机引导交换，服务由桌面进程拥有并执行明确关闭清理，访问凭据不进入 URL 或页面脚本。
+置顶等展示偏好按当前浏览器来源保存，不跨设备同步；桌面采用动态 loopback 服务，因此不承诺偏好跨桌面重启保存。会话与事件仍按同一已配置宿主在多端共享。
 
-Android Kotlin 与 iOS SwiftUI 工程具有独立产品身份、连接管理、返回刷新及前后台处理，通过正常系统 TLS 连接 EX Agent 的 HTTPS 工作台。手机应用不在本地运行 Linux 执行沙箱，任务由所连接宿主或 Worker 执行。
+## 清楚展示本轮进展和结果
 
-## 服务与发布
+- 服务返回当前持久任务的 run_id，新任务进入运行时立即清除上一轮报告。
+- 结果页只汇总匹配当前 session／run 的回答与工具产出；完整历史继续留在对话中。
+- 执行阶段按实际状态与事件展示，区分请求模型、执行工具、等待审批、同步等待和完成。
+- 工具卡片先显示工具及主要路径／命令摘要，完整参数和输出仍可展开。技术编号移入诊断详情。
+- 连接中断与任务失败分别提示；未知提交查询原始持久回执，不自动重发。
 
-新增浏览器登录、HttpOnly 会话、CSRF 检查及明确来源约束；API v1 保持原认证入口。新增会话索引、并发安全的名称／归档元数据，以及请求回执查询。前端只获得宿主允许的模型、角色和环境目录，不接收模型密钥。
+同时修复了 admission 已写入、Runtime checkpoint 尚未写入时，连续重启可能把未知执行错误恢复为空闲的问题。此类会话继续保持 unknown 和未确认清理，不通过重启获得重新执行许可。
 
-发行收集器要求五种控制器目标、四种桌面安装包、Android、iOS 和 Web 来自同一提交和版本。原生任务验收必须完成认证及实际任务，手机嵌套包、许可证、文件摘要与原始界面截图一并核验。缺包、未知原生任务结果、版本不属于提交、摘要不匹配或已有 tag 指向其他提交均会阻止发布。
+## 验收与分发
 
-## 验收与支持边界
+新增草稿优先创建、置顶与状态导航、多轮结果隔离三组真实服务浏览器流程，并将既有分页／过期弹窗流程加入必需发布用例清单。测试使用实际 Rust 服务、真实 Worker 连接、Runtime 与工具；模型响应由内置 mock 或本机协议 fixture 提供。报告、原始 PNG、客户端清单和逐文件摘要绑定本次源码与版本。
 
-当前 [LIVE-ACCEPTANCE.json](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/LIVE-ACCEPTANCE.json) 为 `pending`，没有当前源码的真实模型通过声明。浏览器与原生界面验收使用实际服务、Runtime 和工具，模型决定由确定性 mock 或本机协议 fixture 提供。历史 [M30 报告](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/M30-LIVE-ACCEPTANCE.json) 原样保留，不用于放行当前稳定版。
+五种控制器目标、四种桌面安装包、Web、Android 和 iOS 继续通过同一源码的完整发布门禁。Android build number 和 iOS build number 递增为 2；版本名称为 1.1.0-rc.2。各平台实际通过结果以本次 CI 和发行附件为准，rc.1 的历史结果不替代本版验证。
 
-本候选版的手机分发目标为 Android 开发签名 APK、iOS 模拟器应用和未签名设备归档。iOS 真机安装／TestFlight 需要 Apple 签名，macOS 预览尚无 Developer ID 公证，Android 生产签名与商店发布分别记录。模拟器通过不能代替真机或商店验收。
+当前 [LIVE-ACCEPTANCE.json](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.2/docs/LIVE-ACCEPTANCE.json) 仍为 pending，本批没有新增真实模型通过声明。Android 为开发签名 APK；iOS 为 Simulator 应用和未签名设备 archive，真机／TestFlight 仍需 Apple 签名；macOS 预览尚无 Developer ID 公证。生产签名、物理设备和商店发行分别记录。
 
-本地受限工作区及进程执行仍以 Linux 为执行端，macOS／Windows 使用宿主配置的 Linux Worker。主机模型、项目与 Worker 的管理配置仍由宿主文件承担，当前 GUI 选择已经配置的连接。不同服务的数据不会自动合并。M01–M10 冻结课程保持独立。
-
-使用、构建、验收与下载范围参见 [CLIENTS.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/CLIENTS.md)、[clients-native.md](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/clients-native.md)、[M31–M38 计划](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/M31-M38-PLAN.md)及[发布指南](https://github.com/xzcode/ex-agent/blob/v1.1.0-rc.1/docs/RELEASE.md)。
+macOS／Windows 的受限文件和进程任务仍使用已配置的 Linux Worker；手机任务在所连宿主或 Worker 执行。模型、工作区与 Worker 的管理配置来自宿主，GUI 选择已有的允许项。M01–M10 冻结学习代码保持独立。

@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 APP = "com.exzone.agent.mobile"
-VERSION = "1.1.0-rc.1"
+VERSION = "1.1.0-rc.2"
 
 
 def run(*arguments: str) -> str:

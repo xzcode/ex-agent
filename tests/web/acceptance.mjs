@@ -16,18 +16,21 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','current-run-results','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
-  const token=randomBytes(32).toString('hex');
-  const cleanError=error=>String(error?.stack??error).split(token).join('[test credential]').slice(0,6000);
+  const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
+  const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
+  const cleanError=error=>redact(error?.stack??error).slice(0,6000);
   const writeReport=()=>fs.writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
   await writeReport();
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'ex-agent-web-'));await fs.chmod(temp,0o700);
-  const privateDir=path.join(temp,'private'),workspace=path.join(temp,'workspace');
-  await fs.mkdir(privateDir,{mode:0o700});await fs.mkdir(workspace,{mode:0o700});
+  const privateDir=path.join(temp,'private'),workspace=path.join(temp,'workspace'),workerWorkspace=path.join(temp,'worker-workspace');
+  await fs.mkdir(privateDir,{mode:0o700});await fs.mkdir(workspace,{mode:0o700});await fs.mkdir(workerWorkspace,{mode:0o700});
+  const workspacePath=await fs.realpath(workspace);
   const approvedContent='EX Agent browser approved this exact file.\nUnicode: 中文内容。\n';
   const deniedContent='This content must never be written.\n';
-  let browser,service,fixture;let serviceLog='';const pageErrors=[];
+  const staleApprovalContent='This write must await its own conversation review.\n';
+  let browser,service,worker,fixture;let serviceLog='',workerLog='';const pageErrors=[];
   let desktop,other,mobile,mobileContext,mainSession,codingSession;
   async function poll(read,predicate,message,timeout=45000) {
     const deadline=Date.now()+timeout;let last;
@@ -62,6 +65,28 @@ async function main() {
     let value;try{value=await response.json();}catch{value=null;}
     return {status:response.status(),value};
   }
+  function observePosts(page) {
+    const requests=[];
+    const listener=request=>{
+      const url=new URL(request.url());
+      if(request.method()==='POST'&&url.origin===base&&url.pathname.startsWith('/api/v1/sessions'))requests.push({path:url.pathname,body:request.postDataJSON()});
+    };
+    page.on('request',listener);
+    return {requests,stop:()=>page.off('request',listener)};
+  }
+  async function sessionConfig(context,id) {
+    const result=await api(context,'/api/v1/sessions?limit=50');assert.equal(result.status,200);
+    const entry=result.value.sessions.find(item=>item.config.id===id);assert.ok(entry,'Session is missing from the actual service catalog');
+    return entry.config;
+  }
+  const selectedSession=page=>new URLSearchParams(new URL(page.url()).hash.slice(1)).get('session');
+  async function createdSession(page,previous) {
+    await page.waitForFunction(previous=>{
+      const id=new URLSearchParams(location.hash.slice(1)).get('session');
+      return id&&id!==previous&&!document.querySelector('#modal').open;
+    },previous);
+    return selectedSession(page);
+  }
   async function login(page,{invalid=false}={}) {
     await page.goto(base,{waitUntil:'domcontentloaded'});
     await page.getByTestId('access-token').waitFor({state:'visible'});
@@ -77,18 +102,14 @@ async function main() {
     await page.waitForFunction(()=>!document.querySelector('[data-testid="new-session"]').disabled);
     assert.equal(await page.getByTestId('access-token').count(),0);
   }
-  async function createConversation(page,connection='mock',profile='basic') {
-    const previous=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('session');
+  async function createConversation(page,connection='mock',profile='basic',environment=profile==='basic'?'none':'workspace:'+workspacePath) {
+    const previous=selectedSession(page);
     await page.getByTestId('new-session').click();
     await page.getByTestId('session-model').selectOption(connection);
     await page.getByTestId('session-profile').selectOption(profile);
-    await page.getByTestId('session-environment').selectOption(profile==='basic'?'none':'workspace:0');
+    await page.getByTestId('session-environment').selectOption(environment);
     await page.getByTestId('create-session').click();
-    await page.waitForFunction(previous=>{
-      const id=new URLSearchParams(location.hash.slice(1)).get('session');
-      return id&&id!==previous&&!document.querySelector('#modal').open;
-    },previous);
-    const id=new URLSearchParams(new URL(page.url()).hash.slice(1)).get('session');
+    const id=await createdSession(page,previous);
     await poll(()=>api(page.context(),'/api/v1/sessions/'+id),x=>x.status===200&&x.value.state==='idle','New session is not ready');
     return id;
   }
@@ -100,9 +121,10 @@ async function main() {
     await poll(()=>page.getByTestId('prompt').isEnabled(),Boolean,'Composer did not become available');
   }
   async function prompt(page,id,text,terminal='completed') {
+    const before=await api(page.context(),'/api/v1/sessions/'+id);assert.equal(before.status,200);
     await page.getByTestId('prompt').fill(text);
     await page.getByTestId('send-task').click();
-    const state=await poll(()=>api(page.context(),'/api/v1/sessions/'+id),x=>x.status===200&&x.value.state===terminal,'Task did not reach '+terminal);
+    const state=await poll(()=>api(page.context(),'/api/v1/sessions/'+id),x=>x.status===200&&x.value.state===terminal&&x.value.request_id!==before.value.request_id,'New task did not reach '+terminal);
     await page.waitForFunction(text=>document.querySelector('[data-testid="transcript"]').textContent.includes(text),text);
     return state.value;
   }
@@ -140,19 +162,38 @@ async function main() {
       let lastUser=-1;for(let i=0;i<messages.length;i++)if(messages[i].role==='user')lastUser=i;
       const text=String(messages[lastUser]?.content??'');
       const finished=messages.slice(lastUser+1).some(message=>message.role==='tool');
-      const denial=text.includes('DENY_FIXTURE');
-      const content=finished?sse(denial?'The write was denied.':'Created the exact approved file.'):sse('',{path:denial?'denied.txt':'approved.txt',content:denial?deniedContent:approvedContent});
+      const denial=text.includes('DENY_FIXTURE'),staleApproval=text.includes('STALE_APPROVAL_FIXTURE');
+      const content=finished?sse(denial?'The write was denied.':'Created the exact approved file.'):sse('',{path:denial?'denied.txt':staleApproval?'stale-approval.txt':'approved.txt',content:denial?deniedContent:staleApproval?staleApprovalContent:approvedContent});
       res.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':Buffer.byteLength(content),'Connection':'close'});res.end(content);
     });
     fixture.listen(0,'127.0.0.1');await once(fixture,'listening');const fixturePort=fixture.address().port;
+    const workerConfig=path.join(privateDir,'worker.json');
+    await fs.writeFile(workerConfig,JSON.stringify({worker_id:'browser-worker',workspace:await fs.realpath(workerWorkspace),state_dir:path.join(privateDir,'worker-state'),allowed_tools:['file_read','file_write'],readonly_runtime_paths:[]}),{mode:0o600});
+    const workerBinary=process.env.EX_AGENT_WORKER_BINARY??path.join(root,'target/debug',process.platform==='win32'?'ex-agent-worker.exe':'ex-agent-worker');
+    let workerError,workerReady,workerOutput='';
+    worker=spawn(workerBinary,['--config',workerConfig,'--listen','127.0.0.1:0','--token-env','EX_AGENT_TEST_WORKER_TOKEN'],{cwd:root,env:{...process.env,EX_AGENT_TEST_WORKER_TOKEN:workerToken},stdio:['ignore','pipe','pipe']});
+    worker.on('error',error=>{workerError=error;});
+    worker.stdout.on('data',chunk=>{
+      workerLog=(workerLog+chunk.toString()).slice(-12000);workerOutput+=chunk.toString();
+      const lines=workerOutput.split('\n');workerOutput=lines.pop();
+      for(const line of lines){try{const value=JSON.parse(line);if(value.protocol==='ex-agent-worker/v1')workerReady=value;}catch{}}
+    });
+    worker.stderr.on('data',chunk=>{workerLog=(workerLog+chunk.toString()).slice(-12000);});
+    await poll(()=>{
+      if(workerError)throw workerError;
+      if(worker.exitCode!==null)throw new Error('Worker exited during startup: '+workerLog);
+      return workerReady;
+    },Boolean,'Real Worker did not start');
+    assert.match(workerReady.listening,/^127\.0\.0\.1:[1-9]\d*$/);assert.equal(workerReady.worker_id,'browser-worker');
+    report.worker_fixture={real_process:true,worker_id:workerReady.worker_id,environment_id:workerReady.environment_id,process_isolation:workerReady.process_isolation};
     const port=await unusedPort();base='http://127.0.0.1:'+port;
-    const modelConfig=`default_connection = "mock"\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n`;
+    const modelConfig=`default_connection = "mock"\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
     await fs.writeFile(path.join(privateDir,'models.toml'),modelConfig,{mode:0o600});
     const quoted=value=>JSON.stringify(value.replaceAll('\\','/'));
-    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture"]\nallowed_workspaces = [${quoted(await fs.realpath(workspace))}]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
+    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture"]\nallowed_workspaces = [${quoted(workspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
     const configPath=path.join(privateDir,'service.toml');await fs.writeFile(configPath,serviceConfig,{mode:0o600});
     const binary=process.env.EX_AGENT_SERVICE_BINARY??path.join(root,'target/debug',process.platform==='win32'?'ex-agent-service.exe':'ex-agent-service');
-    service=spawn(binary,['--config',configPath],{cwd:root,env:{...process.env,EX_AGENT_TEST_SERVICE_TOKEN:token},stdio:['ignore','pipe','pipe']});
+    service=spawn(binary,['--config',configPath],{cwd:root,env:{...process.env,EX_AGENT_TEST_SERVICE_TOKEN:token,EX_AGENT_TEST_WORKER_TOKEN:workerToken},stdio:['ignore','pipe','pipe']});
     service.stdout.on('data',chunk=>{serviceLog=(serviceLog+chunk.toString()).slice(-12000);});
     service.stderr.on('data',chunk=>{serviceLog=(serviceLog+chunk.toString()).slice(-12000);});
     await poll(async()=>{
@@ -177,6 +218,104 @@ async function main() {
       assert.equal((await context.request.get(base+'/.git/config')).status(),404);
       const html=await context.request.get(base);const csp=html.headers()['content-security-policy'];assert.ok(csp?.includes("default-src 'none'")||csp?.includes("default-src 'self'"));
       await screenshot(desktop,'ex-agent-desktop-welcome-en-light.png','en','light');
+    });
+    await run('draft-first-and-context',async()=>{
+      const observed=observePosts(desktop);
+      try{
+        assert.equal(selectedSession(desktop),null);
+        await desktop.getByTestId('prompt').fill('/chain');
+        await desktop.getByTestId('send-task').click();
+        assert.ok((await desktop.getByTestId('task-preview').innerText()).includes('/chain'));
+        assert.equal(observed.requests.length,0,'Opening task configuration must not create or run a session');
+        await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain','Cancelling configuration lost the new-task draft');
+        assert.equal(observed.requests.length,0);
+        await desktop.getByTestId('send-task').click();
+        await desktop.getByTestId('session-model').selectOption('mock');
+        await desktop.getByTestId('session-profile').selectOption('basic');
+        await desktop.getByTestId('session-environment').selectOption('none');
+        await screenshot(desktop,'ex-agent-desktop-draft-confirmation-en-light.png','en','light');
+        await desktop.getByTestId('create-session').click();
+        const draftSession=await createdSession(desktop,null);
+        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+draftSession),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'Confirmed draft did not complete')).value;
+        await desktop.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('600'));
+        const creates=observed.requests.filter(request=>request.path==='/api/v1/sessions');
+        const runs=observed.requests.filter(request=>request.path.endsWith('/runs'));
+        assert.equal(creates.length,1,'Confirming one draft created more than one session');
+        assert.equal(runs.length,1,'Confirming one draft sent more than one task');
+        assert.equal(creates[0].body.id,draftSession);assert.equal(runs[0].path,'/api/v1/sessions/'+draftSession+'/runs');
+        assert.equal(runs[0].body.prompt,'/chain');assert.equal(completed.request_id,runs[0].body.request_id);
+        const receipt=(await api(context,'/api/v1/sessions/'+draftSession+'/requests/'+completed.request_id)).value;
+        assert.equal(receipt.admitted,true);assert.equal(receipt.prompt,'/chain');
+        const history=(await api(context,'/api/v1/sessions/'+draftSession+'/events?after=0&limit=500')).value.events;
+        assert.equal(history.filter(item=>item.event.kind==='user_message').length,1);
+
+        const workspaceSession=await createConversation(desktop,'fixture','coding');
+        const originalConfig=await sessionConfig(context,workspaceSession);
+        assert.deepEqual(originalConfig,{id:workspaceSession,connection:'fixture',profile:'coding',workspace:workspacePath,worker:null});
+        await desktop.getByTestId('new-session').click();
+        assert.equal(await desktop.getByTestId('session-model').inputValue(),'fixture');
+        assert.equal(await desktop.getByTestId('session-profile').inputValue(),'coding');
+        assert.equal(await desktop.getByTestId('session-environment').inputValue(),'workspace:'+workspacePath);
+        await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
+        const modelDraft='Plan the next workspace task without changing this conversation.';
+        await desktop.getByTestId('prompt').fill(modelDraft);
+        await desktop.getByTestId('model-control').click();
+        await desktop.getByTestId('session-model').selectOption('mock');
+        assert.deepEqual(await sessionConfig(context,workspaceSession),originalConfig,'Changing a new-session option mutated the existing binding');
+        await desktop.getByTestId('create-session').click();
+        const modelSession=await createdSession(desktop,workspaceSession);
+        assert.deepEqual(await sessionConfig(context,workspaceSession),originalConfig);
+        assert.deepEqual(await sessionConfig(context,modelSession),{...originalConfig,id:modelSession,connection:'mock'});
+        assert.equal((await api(context,'/api/v1/sessions/'+modelSession)).value.state,'idle','Model configuration unexpectedly sent the copied draft');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),modelDraft);
+
+        const workerSession=await createConversation(desktop,'fixture','coding','worker:browser');
+        assert.deepEqual(await sessionConfig(context,workerSession),{id:workerSession,connection:'fixture',profile:'coding',workspace:null,worker:'browser'});
+        await desktop.getByTestId('new-session').click();
+        assert.equal(await desktop.getByTestId('session-model').inputValue(),'fixture');
+        assert.equal(await desktop.getByTestId('session-profile').inputValue(),'coding');
+        assert.equal(await desktop.getByTestId('session-environment').inputValue(),'worker:browser','New-task defaults lost the actual Worker identity');
+        await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
+        await selectConversation(desktop,workspaceSession);
+        await desktop.getByTestId('new-session').click();
+        assert.equal(await desktop.getByTestId('session-model').inputValue(),'fixture');
+        assert.equal(await desktop.getByTestId('session-profile').inputValue(),'coding');
+        assert.equal(await desktop.getByTestId('session-environment').inputValue(),'workspace:'+workspacePath,'The current workspace conversation must take precedence over the last-created Worker');
+        await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
+        assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,1,'An explicit Create path sent a task without Send');
+
+        // A successful create may arrive after the user has left its confirmation.
+        // The actual service response is delayed, never replaced or replayed.
+        await desktop.goto(base,{waitUntil:'domcontentloaded'});
+        await desktop.getByTestId('prompt').waitFor({state:'visible'});
+        const abandonedDraft='Keep this draft unsent after switching conversations.';
+        await desktop.getByTestId('prompt').fill(abandonedDraft);await desktop.getByTestId('send-task').click();
+        await desktop.getByTestId('session-model').selectOption('mock');await desktop.getByTestId('session-profile').selectOption('basic');await desktop.getByTestId('session-environment').selectOption('none');
+        let heldCreation,releaseCreate,delivered=false;
+        const holdCreate=new Promise(resolve=>releaseCreate=resolve),createPath=base+'/api/v1/sessions';
+        await desktop.route(createPath,async route=>{
+          if(route.request().method()!=='POST'){await route.continue();return;}
+          const response=await route.fetch();heldCreation={status:response.status(),config:route.request().postDataJSON(),view:await response.json()};
+          await holdCreate;await route.fulfill({response});delivered=true;
+        });
+        try{
+          await desktop.getByTestId('create-session').click();
+          await poll(()=>heldCreation,Boolean,'The real service did not receive the delayed session creation');
+          assert.equal(heldCreation.status,200);assert.equal(heldCreation.view.state,'idle');
+          await desktop.keyboard.press('Escape');
+          await desktop.locator('[data-testid="session-item"][data-session="'+draftSession+'"]').click();
+          await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,draftSession);
+          releaseCreate();await poll(()=>delivered,Boolean,'Delayed session response was not delivered');
+          await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'The selected conversation remained blocked after delayed creation');
+          assert.equal(selectedSession(desktop),draftSession,'A late create response stole the selected conversation');
+          assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,1,'Leaving confirmation caused an unintended task submission');
+          const abandoned=(await api(context,'/api/v1/sessions/'+heldCreation.config.id)).value;
+          assert.equal(abandoned.state,'idle');assert.equal(abandoned.run_id,null);
+          await selectConversation(desktop,heldCreation.config.id);
+          assert.equal(await desktop.getByTestId('prompt').inputValue(),abandonedDraft,'The late-created session lost its unsent draft');
+        }finally{releaseCreate();await desktop.unroute(createPath);}
+      }finally{observed.stop();}
     });
     await run('create-run-and-transcript',async()=>{
       mainSession=await createConversation(desktop);
@@ -280,6 +419,136 @@ async function main() {
         await desktop.unroute(pattern);
       }
     });
+    await run('pinned-session-navigation',async()=>{
+      const pinnedRow=(page,id)=>page.getByTestId('pinned-sessions').locator('[data-testid="session-row"][data-session="'+id+'"]');
+      const statusAction=(page,id)=>page.locator('[data-testid="session-status-action"][data-session="'+id+'"]');
+      await mobile.getByTestId('mobile-sessions').click();
+      for(const id of [mainSession,codingSession]){
+        await mobile.locator('[data-testid="pin-session"][data-session="'+id+'"]').click();
+        await pinnedRow(mobile,id).waitFor({state:'visible'});
+        assert.equal(await mobile.locator('[data-testid="session-item"][data-session="'+id+'"]').count(),1,'Pinning duplicated a conversation row');
+      }
+      assert.equal(await pinnedRow(desktop,mainSession).count(),0,'A phone-local pin leaked into another browser connection');
+      assert.equal(await pinnedRow(other,mainSession).count(),0);
+      await mobile.reload({waitUntil:'domcontentloaded'});
+      await mobile.getByTestId('mobile-sessions').click();
+      for(const id of [mainSession,codingSession])await pinnedRow(mobile,id).waitFor({state:'visible'});
+      await assertLayout(mobile);
+      await screenshot(mobile,'ex-agent-mobile-pinned-sessions-zh-light.png','zh','light');
+      await statusAction(mobile,mainSession).click();
+      await mobile.waitForFunction(id=>{
+        const route=new URLSearchParams(location.hash.slice(1));return route.get('session')===id&&route.get('view')==='results';
+      },mainSession);
+      await mobile.getByTestId('current-run-answer').waitFor({state:'visible'});
+      const completed=(await api(context,'/api/v1/sessions/'+mainSession)).value;
+      assert.equal(await mobile.getByTestId('current-run-summary').getAttribute('data-run-id'),String(completed.run_id));
+      assert.ok((await mobile.getByTestId('current-run-answer').innerText()).includes('300'));
+      assert.equal(await pinnedRow(desktop,mainSession).count(),0);
+
+      // Back navigation invalidates the visible approval context. Returning via
+      // its status action must fetch and bind that exact conversation again.
+      await selectConversation(desktop,mainSession);
+      const beforeMain=(await api(context,'/api/v1/sessions/'+mainSession)).value;
+      const pendingId=await createConversation(desktop,'fixture','coding');
+      const pending=await prompt(desktop,pendingId,'STALE_APPROVAL_FIXTURE: wait for review of this conversation.','waiting_approval');
+      const actions=observePosts(desktop);
+      try{
+        await statusAction(desktop,pendingId).click();
+        await desktop.getByTestId('approval-arguments').waitFor({state:'visible'});
+        assert.ok((await desktop.getByTestId('approval-arguments').innerText()).includes('stale-approval.txt'));
+        await desktop.goBack();
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,mainSession);
+        await desktop.getByTestId('approve-action').waitFor({state:'hidden'});
+        assert.equal(actions.requests.length,0,'Navigating away from an approval sent a decision');
+        assert.equal(existsSync(path.join(workspace,'stale-approval.txt')),false);
+        const stillPending=(await api(context,'/api/v1/sessions/'+pendingId)).value;
+        assert.equal(stillPending.request_id,pending.request_id);assert.equal(stillPending.pending.fingerprint,pending.pending.fingerprint);
+        await statusAction(desktop,pendingId).click();
+        await desktop.getByTestId('approval-arguments').waitFor({state:'visible'});
+        assert.equal(selectedSession(desktop),pendingId);
+        await desktop.getByTestId('deny-action').click();
+        await poll(()=>api(context,'/api/v1/sessions/'+pendingId),result=>result.status===200&&result.value.state==='cancelled'&&result.value.cleanup_confirmed,'The reviewed conversation did not settle after denial');
+        assert.equal(actions.requests.length,1);assert.equal(actions.requests[0].path,'/api/v1/sessions/'+pendingId+'/deny');
+        assert.deepEqual(actions.requests[0].body,{request_id:pending.request_id,fingerprint:pending.pending.fingerprint});
+        assert.equal((await api(context,'/api/v1/sessions/'+mainSession)).value.request_id,beforeMain.request_id,'A stale review changed the other conversation');
+        assert.equal(existsSync(path.join(workspace,'stale-approval.txt')),false);
+      }finally{actions.stop();}
+    });
+    await run('current-run-results',async()=>{
+      const id=await createConversation(desktop),observed=observePosts(desktop);
+      let releaseOld,releaseFresh;
+      const oldGate=new Promise(resolve=>releaseOld=resolve),freshGate=new Promise(resolve=>releaseFresh=resolve);
+      const sessionPath='/api/v1/sessions/'+id;
+      const readPattern=url=>url.origin===base&&(url.pathname===sessionPath||url.pathname===sessionPath+'/events');
+      let mode='old';const oldReads=[],freshReads=[];
+      try{
+        const first=await prompt(desktop,id,'/chain');
+        assert.equal(Number.isSafeInteger(first.run_id),true);assert.ok(first.run_id>0);
+        await desktop.locator('[data-testid="session-status-action"][data-session="'+id+'"]').click();
+        await desktop.getByTestId('current-run-answer').waitFor({state:'visible'});
+        await desktop.waitForFunction(run=>document.querySelector('[data-testid="current-run-summary"]')?.dataset.runId===String(run),first.run_id);
+        assert.ok((await desktop.getByTestId('current-run-answer').innerText()).includes('600'));
+        assert.equal(await desktop.getByTestId('current-run-tools').locator('[data-tool-run-id]').count(),2);
+
+        // Fetch genuine first-run responses before the new admission, then
+        // deliver them late. Fresh responses remain held until the UI proves
+        // it does not resurrect the previous report or its tools.
+        await desktop.route(readPattern,async route=>{
+          const generation=mode;
+          const response=await route.fetch();
+          const entry={path:new URL(route.request().url()).pathname,status:response.status(),value:await response.json(),delivered:false};
+          (generation==='old'?oldReads:freshReads).push(entry);
+          await (generation==='old'?oldGate:freshGate);
+          await route.fulfill({response});entry.delivered=true;
+        });
+        await desktop.locator('#connection-badge').click();
+        await poll(()=>oldReads,reads=>reads.some(read=>read.path===sessionPath)&&reads.some(read=>read.path===sessionPath+'/events'),'The first-run view and event responses were not captured');
+        const oldView=oldReads.find(read=>read.path===sessionPath);
+        assert.equal(oldView.status,200);assert.equal(oldView.value.run_id,first.run_id);assert.ok(oldView.value.report.final_answer.includes('600'));
+        mode='fresh';
+        await desktop.getByTestId('prompt').fill('/recover');
+        const receiptResponse=desktop.waitForResponse(response=>response.url()===base+sessionPath+'/runs'&&response.request().method()==='POST');
+        await desktop.getByTestId('send-task').click();
+        const admission=await receiptResponse;assert.equal(admission.status(),200);
+        const receipt=await admission.json();assert.equal(receipt.session_id,id);assert.notEqual(receipt.request_id,first.request_id);
+        await desktop.waitForFunction(()=>document.querySelector('[data-testid="prompt"]').value==='');
+        const assertNoOldResult=async label=>{
+          const visible=await desktop.evaluate(()=>({
+            answer:document.querySelector('[data-testid="current-run-answer"]')?.textContent??'',
+            tools:[...document.querySelectorAll('[data-testid="current-run-tools"] [data-tool-run-id]')].map(node=>node.dataset.toolRunId),
+            copyEnabled:Boolean(document.querySelector('[data-testid="copy-result"]')&&!document.querySelector('[data-testid="copy-result"]').disabled)
+          }));
+          assert.equal(visible.answer.includes('600'),false,label+': Results resurrected the previous final answer');
+          assert.deepEqual(visible.tools,[],label+': Results exposed tools from the previous run');
+          assert.equal(visible.copyEnabled,false,label+': Copy offered the stale final answer');
+        };
+        await assertNoOldResult('After the new admission');
+        releaseOld();
+        await poll(()=>oldReads.every(read=>read.delivered),Boolean,'Old view/event responses were not delivered');
+        await poll(()=>freshReads,reads=>reads.some(read=>read.path===sessionPath)&&reads.some(read=>read.path===sessionPath+'/events'),'The next view/event synchronization was not requested');
+        await assertNoOldResult('After a late previous-run poll');
+        releaseFresh();
+        const current=(await poll(()=>api(context,sessionPath),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed&&result.value.request_id===receipt.request_id&&result.value.run_id!==first.run_id,'Second run did not complete with its admitted identity')).value;
+        assert.equal(current.report.run_id,current.run_id);assert.equal(current.report.session_id,id);
+        await desktop.waitForFunction(run=>document.querySelector('[data-testid="current-run-summary"]')?.dataset.runId===String(run)&&document.querySelector('[data-testid="current-run-answer"]')?.textContent.includes('300'),current.run_id);
+        const answer=await desktop.getByTestId('current-run-answer').innerText();
+        assert.equal(answer.includes('600'),false);assert.ok(answer.includes('300'));
+        const tools=desktop.getByTestId('current-run-tools');
+        const toolRuns=await tools.locator('[data-tool-run-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.toolRunId));
+        assert.equal(toolRuns.length,2);assert.deepEqual([...new Set(toolRuns)],[String(current.run_id)]);
+        assert.equal((await tools.innerText()).includes('multiply'),false,'Results retained the first run multiply tool');
+        const history=await desktop.getByTestId('transcript').innerText();
+        for(const text of ['/chain','600','/recover','300'])assert.ok(history.includes(text),'Conversation history lost '+text);
+        const events=(await api(context,sessionPath+'/events?after=0&limit=500')).value.events;
+        assert.deepEqual(events.filter(item=>item.event.kind==='user_message').map(item=>item.event.text),['/chain','/recover']);
+        assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,2,'Reconciliation replayed a submitted task');
+        await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+        await desktop.getByTestId('copy-result').click();
+        assert.equal(await desktop.evaluate(()=>navigator.clipboard.readText()),current.report.final_answer);
+        await assertLayout(desktop,{composer:true});
+        await screenshot(desktop,'ex-agent-desktop-current-run-results-en-light.png','en','light');
+      }finally{releaseOld();releaseFresh();await desktop.unroute(readPattern);observed.stop();}
+    });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');
       await desktop.getByTestId('prompt').press('Control+k');
@@ -348,11 +617,11 @@ async function main() {
       await desktop.locator('#connection-badge').click();
       await desktop.locator('[data-action="load-more"]').waitFor({state:'visible'});
       while(await desktop.locator('[data-action="load-more"]').isVisible()) {await desktop.locator('[data-action="load-more"]').click();await poll(()=>desktop.locator('[data-action="load-more"]').count().then(async count=>count?await desktop.locator('[data-action="load-more"]').isDisabled():false),value=>value===false,'Session page did not finish');}
-      await desktop.locator('[data-session="'+tail+'"]').waitFor({state:'visible'});
+      await desktop.locator('[data-testid="session-item"][data-session="'+tail+'"]').waitFor({state:'visible'});
       const metadata=(await api(other.context(),'/api/v1/sessions/'+tail+'/metadata')).value;
       assert.equal((await api(other.context(),'/api/v1/sessions/'+tail+'/metadata',{method:'POST',body:{title:'Updated on the second device',archived:false,expected_revision:metadata.revision}})).status,200);
       await desktop.locator('#connection-badge').click();
-      await desktop.locator('[data-session="'+tail+'"]').filter({hasText:'Updated on the second device'}).waitFor({state:'visible'});
+      await desktop.locator('[data-testid="session-item"][data-session="'+tail+'"]').filter({hasText:'Updated on the second device'}).waitFor({state:'visible'});
       assert.equal(await desktop.locator('[data-action="load-more"]').count(),0);
       for(const id of ['constructor','toString','__proto__']){
         assert.equal((await api(context,'/api/v1/sessions',{method:'POST',body:{id,workspace:null,profile:'basic',connection:'mock',worker:null}})).status,200);
@@ -367,14 +636,14 @@ async function main() {
     report.result='passed';report.completed_at=new Date().toISOString();
     await writeReport();console.log('PASS all '+report.cases.length+' real-service browser cases; '+report.screenshots.length+' original screenshots');
   } catch(error) {
-    report.result='failed';report.error=cleanError(error);report.service_diagnostic=serviceLog.split(token).join('[test credential]').slice(-4000);report.completed_at=new Date().toISOString();
+    report.result='failed';report.error=cleanError(error);report.service_diagnostic=redact(serviceLog).slice(-4000);report.worker_diagnostic=redact(workerLog).slice(-4000);report.completed_at=new Date().toISOString();
     await writeReport();console.error(cleanError(error));process.exitCode=1;
   } finally {
     if(browser)await browser.close().catch(()=>{});
-    if(service&&service.exitCode===null){
-      service.kill('SIGINT');
-      await Promise.race([once(service,'exit').catch(()=>{}),new Promise(resolve=>setTimeout(resolve,5000))]);
-      if(service.exitCode===null)service.kill('SIGKILL');
+    for(const child of [service,worker])if(child&&child.pid&&child.exitCode===null){
+      child.kill('SIGINT');
+      await Promise.race([once(child,'exit').catch(()=>{}),new Promise(resolve=>setTimeout(resolve,5000))]);
+      if(child.exitCode===null)child.kill('SIGKILL');
     }
     if(fixture)await new Promise(resolve=>fixture.close(resolve));
     await fs.rm(temp,{recursive:true,force:true});

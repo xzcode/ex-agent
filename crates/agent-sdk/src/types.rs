@@ -49,6 +49,10 @@ pub struct SessionView {
     pub id: String,
     pub state: String,
     pub request_id: Option<String>,
+    /// The current durable admission's expected Runtime identity. It is present
+    /// even before the first checkpoint, and never inferred from an old report.
+    #[serde(default)]
+    pub run_id: Option<u64>,
     pub report: Option<RunReport>,
     pub pending: Option<PendingApproval>,
     /// True only after the in-process run returned and no restricted intent or

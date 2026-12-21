@@ -30,7 +30,7 @@ class ScreenshotPackageTests(unittest.TestCase):
             file = self.root / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("fixture input\n")
-        (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.1.0-rc.1"\n')
+        (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.1.0-rc.2"\n')
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.root, stderr=subprocess.DEVNULL, text=True).strip()
         git("init")
@@ -47,7 +47,7 @@ class ScreenshotPackageTests(unittest.TestCase):
     def report(self, content):
         self.picture.write_bytes(content)
         record = {"schema": "ex-agent-web-acceptance/v1", "commit": self.commit,
-                  "version": "1.1.0-rc.1", "result": "passed", "dirty": False, "real_service": True,
+                  "version": "1.1.0-rc.2", "result": "passed", "dirty": False, "real_service": True,
                   "cases": [{"name": name, "result": "passed"} for name in REQUIRED_BROWSER_CASES],
                   "screenshots": [{"path": "screenshots/workspace.png", "bytes": len(content),
                                    "sha256": hashlib.sha256(content).hexdigest(), "width": 240, "height": 320}]}
@@ -58,7 +58,7 @@ class ScreenshotPackageTests(unittest.TestCase):
         self.report(content)
         output = self.root / "output"
         package_web(self.root, self.evidence, output)
-        self.assertEqual((output / "EX-Agent-1.1.0-rc.1-web-workspace.png").read_bytes(), content)
+        self.assertEqual((output / "EX-Agent-1.1.0-rc.2-web-workspace.png").read_bytes(), content)
 
     def test_literal_escaped_png_header_is_rejected(self):
         self.report(b"\\x89PNG\\r\\n\\x1a\\n" + b"invalid screenshot" * 5)

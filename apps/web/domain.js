@@ -78,6 +78,67 @@ export function projectEvents(events) {
   }
   return cards.filter(card => card.kind !== 'assistant' || card.text);
 }
+
+const validRunId = value => Number.isSafeInteger(value) && value > 0;
+const terminalReportStatuses = { completed: ['completed'], failed: ['failed', 'refused', 'stopped'], cancelled: ['cancelled'] };
+
+/** Display evidence for one durable admission, never execution/retry authority. */
+export function currentRunProjection(view, events) {
+  const validView = view && safeId(view.id) && SESSION_STATES.has(view.state);
+  const suppliedIdentity = validView && Object.prototype.hasOwnProperty.call(view, 'run_id');
+  const candidate = validView ? view.report : null;
+  const terminalStatuses = validView ? terminalReportStatuses[view.state] : null;
+  const validReport = candidate && candidate.session_id === view.id && validRunId(candidate.run_id)
+    && (!terminalStatuses || terminalStatuses.includes(candidate.status));
+  // Older services can leave their previous report on a running view. Never
+  // infer a new request's identity from that report or from the newest event.
+  const legacyReport = !suppliedIdentity && terminalStatuses && validReport;
+  const runId = suppliedIdentity && validRunId(view.run_id) ? view.run_id : legacyReport ? candidate.run_id : null;
+  const identity = runId !== null ? (suppliedIdentity ? 'explicit' : 'legacy-report')
+    : validView && view.state === 'idle' && !view.request_id ? 'none' : 'pending';
+  const currentEvents = runId === null || !Array.isArray(events) ? [] : events.filter(envelope =>
+    envelope?.version === 2 && envelope.session_id === view.id && envelope.run_id === runId
+    && Number.isSafeInteger(envelope.sequence) && envelope.sequence > 0
+    && envelope.event && typeof envelope.event.kind === 'string'
+  ).sort((a, b) => a.sequence - b.sequence);
+  const report = validReport && candidate.run_id === runId && !['idle', 'running'].includes(view.state) ? candidate : null;
+  const tools = projectEvents(currentEvents).filter(card => card.kind === 'tool');
+  const phase = currentRunPhase(validView ? view : null, currentEvents, report, runId, tools);
+  return { runId, identity, events: currentEvents, report, phase, tools };
+}
+
+function currentRunPhase(view, events, report, runId, tools) {
+  if (!view) return 'synchronizing';
+  if (view.state === 'unknown') return 'unknown';
+  if (view.state === 'waiting_approval') return 'approval';
+  if (view.state === 'idle') return runId === null && !view.request_id ? 'idle' : 'synchronizing';
+  if (runId === null) return 'synchronizing';
+  if (terminalReportStatuses[view.state]) {
+    if (!report) return 'synchronizing';
+    return view.cleanup_confirmed === true ? view.state : 'finalizing';
+  }
+  if (tools.some(tool => tool.status === 'unknown')) return 'unknown';
+  const latest = events.at(-1)?.event;
+  switch (latest?.kind) {
+    case 'run_started':
+    case 'user_message':
+    case 'run_resumed':
+    case 'context_prepared':
+    case 'authorization_checked':
+    case 'tool_finished': return 'preparing';
+    case 'model_requested':
+    case 'model':
+    case 'model_failed': return 'model';
+    case 'retry_waiting': return 'retrying';
+    case 'tool_started': return 'tool';
+    case 'model_turn_received': return latest.turn?.calls?.length ? 'preparing' : 'finalizing';
+    case 'run_finished': return 'finalizing';
+    // A resumed view can precede the new run_resumed event in a separate GET.
+    // An older pause must not override its authoritative running state.
+    default: return 'synchronizing';
+  }
+}
+
 export function eventLabel(event) {
   if (event.kind === 'model') return 'model.' + (event.event?.kind ?? 'event');
   return event.kind;

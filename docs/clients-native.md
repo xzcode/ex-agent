@@ -48,7 +48,7 @@ HTTPS 来源后，使用宿主提供的访问凭据登录。模型密钥不保�
 | macOS | macOS 11+ | ARM64或Intel DMG预览包 |
 | Linux | GTK3 / WebKitGTK 4.1运行库 | x86_64 DEB |
 
-当前候选版本为 **1.1.0-rc.1**。iOS系统版本字段为1.1.0/build1，同时显示完整候选
+当前候选版本为 **1.1.0-rc.2**。iOS系统版本字段为1.1.0/build2，同时显示完整候选
 版本。Android调试证书不是稳定的生产签名身份；iOS归档仍需Apple签名与provisioning
 才能用于真机安装/TestFlight；macOS预览没有Developer ID公证。工作流不会把这些
 开发产物写成已完成应用商店发布。

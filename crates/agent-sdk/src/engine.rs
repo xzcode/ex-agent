@@ -394,16 +394,8 @@ impl Engine {
                 .activate_tools(app.initial_active.clone())
                 .map_err(|_| ApiError::internal())?;
         }
-        let mut view = view_runtime(&runtime, record.request_id.clone())?;
-        if view
-            .report
-            .as_ref()
-            .is_some_and(|r| r.run_id < record.expected_run_id)
-        {
-            view.report = None;
-            view.state = "unknown".into();
-            view.cleanup_confirmed = false;
-        }
+        let run_id = record.request_id.as_ref().map(|_| record.expected_run_id);
+        let mut view = view_runtime(&runtime, record.request_id.clone(), run_id)?;
         // A durable admission may precede the first Runtime checkpoint. The old
         // request is never silently replayed, even if no runtime report exists.
         if record.state == "running"
@@ -487,18 +479,21 @@ impl Engine {
             } else {
                 // A previous process's running admission is uncertain until opened/reconciled.
                 // Index rows never grant approval or infer cleanup from a persisted state label.
+                let run_id = record.request_id.as_ref().map(|_| record.expected_run_id);
+                let report = saved
+                    .as_ref()
+                    .and_then(|s| s.snapshot.last_report.clone())
+                    .filter(|r| r.session_id == *id && Some(r.run_id) == run_id);
                 SessionView {
                     id: id.clone(),
-                    state: if record.state == "running" {
+                    state: if record.state == "running" || (run_id.is_some() && report.is_none()) {
                         "unknown".into()
                     } else {
                         record.state.clone()
                     },
                     request_id: record.request_id.clone(),
-                    report: saved
-                        .as_ref()
-                        .and_then(|s| s.snapshot.last_report.clone())
-                        .filter(|r| r.run_id == record.expected_run_id),
+                    run_id,
+                    report,
                     pending: None,
                     cleanup_confirmed: false,
                 }
@@ -646,6 +641,7 @@ impl Engine {
         self.ledger
             .admit(id, &request, next_run, state.resource.as_deref())?;
         state.view.request_id = Some(request.request_id.clone());
+        state.view.run_id = Some(next_run);
         self.dispatch(slot.clone(), &mut state, Some(request.prompt));
         Ok(RunReceipt {
             session_id: id.into(),
@@ -667,6 +663,7 @@ impl Engine {
         let cancel = state.cancel.clone();
         state.view.state = "running".into();
         state.view.cleanup_confirmed = false;
+        state.view.report = None;
         state.view.pending = None;
         let engine = self.clone();
         tokio::spawn(async move {
@@ -681,21 +678,22 @@ impl Engine {
                 let _ = runtime.abandon_pending();
             }
             let mut state = slot.lock().await;
-            match view_runtime(&runtime, state.view.request_id.clone()) {
+            match view_runtime(&runtime, state.view.request_id.clone(), state.view.run_id) {
                 Ok(view) => state.view = view,
                 Err(_) => {
                     state.view.state = "unknown".into();
                     state.view.cleanup_confirmed = false;
+                    state.view.report = None;
                     state.view.pending = None;
                 }
             }
-            if state
-                .view
-                .report
-                .as_ref()
-                .is_none_or(|r| r.run_id != returned.run_id)
-                || engine.ledger.settle(&state.view).is_err()
-            {
+            let report_matches = state.view.report.as_ref().is_some_and(|r| {
+                r.run_id == returned.run_id && r.session_id == returned.session_id
+            });
+            if !report_matches {
+                state.view.report = None;
+            }
+            if !report_matches || engine.ledger.settle(&state.view).is_err() {
                 state.view.state = "unknown".into();
                 state.view.cleanup_confirmed = false;
             }
@@ -778,6 +776,7 @@ impl Engine {
         }
         self.ledger
             .decision(id, &request.request_id, &request.fingerprint, "deny")?;
+        let run_id = state.view.run_id;
         let runtime = state
             .runtime
             .as_mut()
@@ -785,7 +784,7 @@ impl Engine {
         runtime
             .abandon_pending()
             .map_err(|e| ApiError::conflict(e.to_string()))?;
-        state.view = view_runtime(runtime, Some(request.request_id))?;
+        state.view = view_runtime(runtime, Some(request.request_id), run_id)?;
         self.ledger.settle(&state.view)?;
         Ok(state.view.clone())
     }
@@ -805,13 +804,14 @@ impl Engine {
             ));
         }
         state.cancel.cancel();
+        let run_id = state.view.run_id;
         if let Some(runtime) = state.runtime.as_mut() {
             if runtime.has_pending_run() {
                 runtime
                     .abandon_pending()
                     .map_err(|e| ApiError::conflict(e.to_string()))?;
             }
-            state.view = view_runtime(runtime, Some(request.request_id))?;
+            state.view = view_runtime(runtime, Some(request.request_id), run_id)?;
             self.ledger.settle(&state.view)?;
         }
         Ok(state.view.clone())
@@ -892,7 +892,11 @@ fn has_unknown(runtime: &Runtime) -> bool {
             && matches!(j.state, JournalState::Intent | JournalState::Unknown)
     })
 }
-fn view_runtime(runtime: &Runtime, request_id: Option<String>) -> Result<SessionView, ApiError> {
+fn view_runtime(
+    runtime: &Runtime,
+    request_id: Option<String>,
+    run_id: Option<u64>,
+) -> Result<SessionView, ApiError> {
     let pending = runtime
         .pending_approval()
         .map_err(|_| ApiError::internal())?
@@ -903,13 +907,17 @@ fn view_runtime(runtime: &Runtime, request_id: Option<String>) -> Result<Session
             environment_id: p.execution.environment_id,
             workspace: p.execution.workspace,
         });
-    let report = runtime.last_report().cloned();
+    let report = runtime
+        .last_report()
+        .filter(|r| r.session_id == runtime.session_id() && Some(r.run_id) == run_id)
+        .cloned();
     let unknown = has_unknown(runtime);
-    let state = if unknown {
+    let report_mismatch = runtime.last_report().is_some() && report.is_none();
+    let state = if unknown || report_mismatch {
         "unknown"
     } else if pending.is_some() {
         "waiting_approval"
-    } else if runtime.has_pending_run() {
+    } else if runtime.has_pending_run() || (run_id.is_some() && report.is_none()) {
         "unknown"
     } else {
         match report.as_ref().map(|r| &r.status) {
@@ -923,8 +931,250 @@ fn view_runtime(runtime: &Runtime, request_id: Option<String>) -> Result<Session
         id: runtime.session_id().into(),
         state: state.into(),
         request_id,
+        run_id,
         report,
         pending,
         cleanup_confirmed: !unknown && state != "unknown",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::atomic::AtomicU64,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+
+    struct Files(PathBuf);
+    impl Files {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "ex-agent-sdk-view-{}-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+        fn options(&self) -> EngineOptions {
+            EngineOptions {
+                state_dir: self.0.join("private"),
+                ..Default::default()
+            }
+        }
+    }
+    impl Drop for Files {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn session() -> CreateSession {
+        CreateSession {
+            id: "view-identity".into(),
+            workspace: None,
+            profile: "basic".into(),
+            connection: "mock".into(),
+            worker: None,
+        }
+    }
+    async fn returned(engine: &Arc<Engine>) -> SessionView {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let view = engine.session("view-identity").await.unwrap();
+                if view.state != "running" {
+                    return view;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn current_run_identity_replaces_old_report_and_survives_index_and_restart() {
+        let files = Files::new();
+        let engine = Engine::open(files.options()).unwrap();
+        let created = engine.create_session(session()).await.unwrap();
+        assert_eq!(created.run_id, None);
+        assert!(created.report.is_none());
+        let first = StartRun {
+            request_id: "request-1".into(),
+            prompt: "/chain".into(),
+        };
+        for (run_id, request) in [
+            (1, first.clone()),
+            (
+                2,
+                StartRun {
+                    request_id: "request-2".into(),
+                    prompt: "/recover".into(),
+                },
+            ),
+        ] {
+            engine
+                .start_run("view-identity", request.clone())
+                .await
+                .unwrap();
+            // On this current-thread executor dispatch has not been polled yet.
+            // The public view must already identify the new durable admission.
+            let running = engine.session("view-identity").await.unwrap();
+            assert_eq!(running.state, "running");
+            assert_eq!(running.run_id, Some(run_id));
+            assert_eq!(
+                running.request_id.as_deref(),
+                Some(request.request_id.as_str())
+            );
+            assert!(running.report.is_none());
+            assert!(!running.cleanup_confirmed);
+            let page = engine.sessions("", 10).await.unwrap();
+            assert_eq!(page.sessions[0].view.run_id, Some(run_id));
+            assert!(page.sessions[0].view.report.is_none());
+            if run_id == 2 {
+                assert!(
+                    engine
+                        .start_run("view-identity", first.clone())
+                        .await
+                        .unwrap()
+                        .already_exists
+                );
+                assert_eq!(
+                    engine.session("view-identity").await.unwrap().run_id,
+                    Some(2)
+                );
+            }
+            let done = returned(&engine).await;
+            assert_eq!(done.state, "completed");
+            assert_eq!(done.run_id, Some(run_id));
+            assert_eq!(done.report.as_ref().unwrap().run_id, run_id);
+            assert_eq!(done.report.as_ref().unwrap().session_id, done.id);
+            assert!(done.cleanup_confirmed);
+        }
+        assert!(engine.shutdown(Duration::from_secs(5)).await);
+        drop(engine);
+
+        let engine = Engine::open(files.options()).unwrap();
+        let page = engine.sessions("", 10).await.unwrap();
+        let indexed = &page.sessions[0].view;
+        assert_eq!(indexed.run_id, Some(2));
+        assert_eq!(indexed.report.as_ref().unwrap().run_id, 2);
+        assert!(!indexed.cleanup_confirmed);
+        assert!(indexed.pending.is_none());
+        let restored = engine.session("view-identity").await.unwrap();
+        assert_eq!(restored.run_id, Some(2));
+        assert_eq!(restored.request_id.as_deref(), Some("request-2"));
+        assert_eq!(restored.report.as_ref().unwrap().run_id, 2);
+        assert!(restored.cleanup_confirmed);
+        assert!(engine.shutdown(Duration::from_secs(5)).await);
+    }
+
+    #[tokio::test]
+    async fn admission_without_checkpoint_stays_unknown_across_repeated_restarts() {
+        for previous_run in [false, true] {
+            let files = Files::new();
+            let engine = Engine::open(files.options()).unwrap();
+            engine.create_session(session()).await.unwrap();
+            if previous_run {
+                engine
+                    .start_run(
+                        "view-identity",
+                        StartRun {
+                            request_id: "finished-request".into(),
+                            prompt: "/chain".into(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(returned(&engine).await.state, "completed");
+            }
+            let expected = if previous_run { 2 } else { 1 };
+            let cursor = engine.events("view-identity", 0, 1000).unwrap().next_cursor;
+            let request = StartRun {
+                request_id: "admitted-request".into(),
+                prompt: "/recover".into(),
+            };
+            // Model a process exit after durable admission and before dispatch.
+            assert!(engine
+                .ledger
+                .admit("view-identity", &request, expected, None)
+                .unwrap());
+            drop(engine);
+
+            for _ in 0..2 {
+                let engine = Engine::open(files.options()).unwrap();
+                let page = engine.sessions("", 10).await.unwrap();
+                let indexed = &page.sessions[0].view;
+                assert_eq!(indexed.state, "unknown");
+                assert_eq!(indexed.run_id, Some(expected));
+                assert!(indexed.report.is_none());
+                let restored = engine.session("view-identity").await.unwrap();
+                assert_eq!(restored.state, "unknown");
+                assert_eq!(restored.run_id, Some(expected));
+                assert_eq!(restored.request_id.as_deref(), Some("admitted-request"));
+                assert!(restored.report.is_none());
+                assert!(!restored.cleanup_confirmed);
+                assert!(
+                    engine
+                        .start_run("view-identity", request.clone())
+                        .await
+                        .unwrap()
+                        .already_exists
+                );
+                assert_eq!(
+                    engine.events("view-identity", 0, 1000).unwrap().next_cursor,
+                    cursor
+                );
+                let control = RunRequest {
+                    request_id: request.request_id.clone(),
+                };
+                assert_eq!(
+                    engine
+                        .cancel("view-identity", control.clone())
+                        .await
+                        .unwrap_err()
+                        .status,
+                    409
+                );
+                assert_eq!(
+                    engine
+                        .resume("view-identity", control)
+                        .await
+                        .unwrap_err()
+                        .status,
+                    409
+                );
+                assert_eq!(
+                    engine
+                        .start_run(
+                            "view-identity",
+                            StartRun {
+                                request_id: "replacement-request".into(),
+                                prompt: "/chain".into(),
+                            },
+                        )
+                        .await
+                        .unwrap_err()
+                        .status,
+                    409
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn older_session_view_without_run_id_remains_readable() {
+        let view: SessionView = serde_json::from_value(serde_json::json!({
+            "id":"view-identity", "state":"idle", "request_id":null,
+            "report":null, "pending":null, "cleanup_confirmed":true
+        }))
+        .unwrap();
+        assert_eq!(view.run_id, None);
+        assert!(serde_json::to_value(view).unwrap()["run_id"].is_null());
+    }
 }

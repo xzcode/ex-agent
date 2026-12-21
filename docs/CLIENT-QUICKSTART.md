@@ -1,29 +1,29 @@
 # EX Agent 下载与首次运行
 
-本指南对应 **1.1.0-rc.1**。下列文件名来自当前打包脚本；只有在 [GitHub Releases](https://github.com/xzcode/ex-agent/releases) 中出现该候选版及对应附件后，才表示可以下载。请以该次 Release 的 commit、`EX-Agent-1.1.0-rc.1-client-manifests.json` 和同名 `.sha256` 文件核对产物。构建目标列表本身不代表所有平台已经发布。
+本指南对应 **1.1.0-rc.2**。下列文件名来自当前打包脚本；只有在 [GitHub Releases](https://github.com/xzcode/ex-agent/releases) 中出现该候选版及对应附件后，才表示可以下载。请以该次 Release 的 commit、`EX-Agent-1.1.0-rc.2-client-manifests.json` 和同名 `.sha256` 文件核对产物。构建目标列表本身不代表所有平台已经发布。
 
 ## 1. 选择下载文件
 
 | 要使用的客户端 | Release 附件 | 安装或部署方式 |
 | --- | --- | --- |
-| Windows x64 桌面 | `EX-Agent-1.1.0-rc.1-windows-x86_64-setup.exe` | 运行安装器，再从开始菜单打开 EX Agent；需可用的 WebView2 运行时。 |
-| macOS Apple Silicon 桌面 | `EX-Agent-1.1.0-rc.1-macos-arm64.dmg` | 打开 DMG，把 EX Agent 拖入 Applications。 |
-| macOS Intel 桌面 | `EX-Agent-1.1.0-rc.1-macos-x86_64.dmg` | 同上，选择 Intel 包。 |
-| Linux x86_64 桌面 | `EX-Agent-1.1.0-rc.1-linux-x86_64.deb` | 在兼容的 Debian/Ubuntu 桌面系统安装 DEB；需 GTK3 / WebKitGTK 4.1。 |
-| Android | `EX-Agent-Mobile-1.1.0-rc.1-android-debug.apk` | 安装 APK；Android 8 / API 26 起，系统 WebView 111 或更高。 |
-| Android 完整分发材料 | `EX-Agent-1.1.0-rc.1-android.zip` | 含同一 APK、签名说明、许可证和包内清单。 |
-| iOS 开发包 | `EX-Agent-1.1.0-rc.1-ios-development.zip` | 包内分别提供 Simulator ZIP 和未签名设备归档；见下文。 |
-| Web 静态客户端 | `EX-Agent-1.1.0-rc.1-web.zip` | 解压后由配套 `ex-agent-service` 提供 `apps/web`，需要同一版本及源码的服务。 |
+| Windows x64 桌面 | `EX-Agent-1.1.0-rc.2-windows-x86_64-setup.exe` | 运行安装器，再从开始菜单打开 EX Agent；需可用的 WebView2 运行时。 |
+| macOS Apple Silicon 桌面 | `EX-Agent-1.1.0-rc.2-macos-arm64.dmg` | 打开 DMG，把 EX Agent 拖入 Applications。 |
+| macOS Intel 桌面 | `EX-Agent-1.1.0-rc.2-macos-x86_64.dmg` | 同上，选择 Intel 包。 |
+| Linux x86_64 桌面 | `EX-Agent-1.1.0-rc.2-linux-x86_64.deb` | 在兼容的 Debian/Ubuntu 桌面系统安装 DEB；需 GTK3 / WebKitGTK 4.1。 |
+| Android | `EX-Agent-Mobile-1.1.0-rc.2-android-debug.apk` | 安装 APK；Android 8 / API 26 起，系统 WebView 111 或更高。 |
+| Android 完整分发材料 | `EX-Agent-1.1.0-rc.2-android.zip` | 含同一 APK、签名说明、许可证和包内清单。 |
+| iOS 开发包 | `EX-Agent-1.1.0-rc.2-ios-development.zip` | 包内分别提供 Simulator ZIP 和未签名设备归档；见下文。 |
+| Web 静态客户端 | `EX-Agent-1.1.0-rc.2-web.zip` | 解压后由配套 `ex-agent-service` 提供 `apps/web`，需要同一版本及源码的服务。 |
 
 需要部署服务或 Linux Worker 时，下载控制器压缩包。它们包含 `ex-agent`、`ex-agent-service`、`ex-agent-worker` 和配置示例：
 
 | 系统 / CPU | 控制器附件 |
 | --- | --- |
-| Linux x86_64 | `ex-agent-1.1.0-rc.1-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux ARM64 | `ex-agent-1.1.0-rc.1-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Intel | `ex-agent-1.1.0-rc.1-x86_64-apple-darwin.tar.gz` |
-| macOS Apple Silicon | `ex-agent-1.1.0-rc.1-aarch64-apple-darwin.tar.gz` |
-| Windows x64 | `ex-agent-1.1.0-rc.1-x86_64-pc-windows-msvc.zip` |
+| Linux x86_64 | `ex-agent-1.1.0-rc.2-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux ARM64 | `ex-agent-1.1.0-rc.2-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Intel | `ex-agent-1.1.0-rc.2-x86_64-apple-darwin.tar.gz` |
+| macOS Apple Silicon | `ex-agent-1.1.0-rc.2-aarch64-apple-darwin.tar.gz` |
+| Windows x64 | `ex-agent-1.1.0-rc.2-x86_64-pc-windows-msvc.zip` |
 
 图形桌面用户选择上面的安装器；Linux ARM64 当前提供控制器，桌面 DEB 的目标为 x86_64。
 
@@ -32,14 +32,14 @@
 Linux 在下载目录执行：
 
 ```sh
-sha256sum -c EX-Agent-1.1.0-rc.1-linux-x86_64.deb.sha256
-sudo apt install ./EX-Agent-1.1.0-rc.1-linux-x86_64.deb
+sha256sum -c EX-Agent-1.1.0-rc.2-linux-x86_64.deb.sha256
+sudo apt install ./EX-Agent-1.1.0-rc.2-linux-x86_64.deb
 ex-agent-desktop
 ```
 
 macOS 用 `shasum -a 256 -c 文件名.dmg.sha256` 校验相应 DMG。将应用拖入 Applications 后打开 `/Applications/EX Agent.app`。当前 RC 采用开发预览分发，尚无 Developer ID 公证。确认下载来源与校验和并尝试打开后，若系统提示开发者无法验证或未公证，可按 Apple 的[单个应用放行步骤](https://support.apple.com/en-us/102445)：系统设置 → 隐私与安全性 → 仍要打开 → 打开。文件损坏、被篡改或恶意软件警告应先核对产物并重新下载，不按未公证提示处理。
 
-Windows 可在 PowerShell 中运行 `Get-FileHash .\EX-Agent-1.1.0-rc.1-windows-x86_64-setup.exe -Algorithm SHA256`，与同名 `.sha256` 内容比较，再运行安装器。生产代码签名尚未配置，具体签名状态以该次分发清单为准。记下安装目录，后面的模型配置需要直接启动其中的 `ex-agent-desktop.exe`。
+Windows 可在 PowerShell 中运行 `Get-FileHash .\EX-Agent-1.1.0-rc.2-windows-x86_64-setup.exe -Algorithm SHA256`，与同名 `.sha256` 内容比较，再运行安装器。生产代码签名尚未配置，具体签名状态以该次分发清单为准。记下安装目录，后面的模型配置需要直接启动其中的 `ex-agent-desktop.exe`。
 
 首次启动会自动打开本机工作台。新建会话，选择 `mock` / 通用（Basic），发送 `/chain`。执行记录应包含 `add`、`multiply`，最后得到 `600`。这是明确标注的离线模型演示，工具和服务实际运行；不需要模型 API Key，也不消耗模型 API。
 
@@ -208,21 +208,21 @@ exec ./ex-agent-service --config "/ABSOLUTE/PRIVATE/service.toml"
 Android 下载并校验 APK后，用手机的系统安装器打开；开发设备也可使用已经配置好的 Android Platform Tools：
 
 ```sh
-adb install ./EX-Agent-Mobile-1.1.0-rc.1-android-debug.apk
+adb install ./EX-Agent-Mobile-1.1.0-rc.2-android-debug.apk
 ```
 
 APK 使用开发证书，不能作为生产商店签名版本。不同开发构建的证书可能不同，安装或更新时应核对分发清单。
 
 iOS 开发 ZIP 内包含：
 
-- `EX-Agent-Mobile-1.1.0-rc.1-ios-simulator.zip`：用于 Xcode Simulator。
-- `EX-Agent-Mobile-1.1.0-rc.1-ios-device-unsigned.xcarchive.zip`：未签名的设备归档，供有 Apple 签名和 provisioning 配置的开发者使用；当前没有可直接安装到 iPhone 的已签名 IPA 或 TestFlight 分发。
+- `EX-Agent-Mobile-1.1.0-rc.2-ios-simulator.zip`：用于 Xcode Simulator。
+- `EX-Agent-Mobile-1.1.0-rc.2-ios-device-unsigned.xcarchive.zip`：未签名的设备归档，供有 Apple 签名和 provisioning 配置的开发者使用；当前没有可直接安装到 iPhone 的已签名 IPA 或 TestFlight 分发。
 
 在兼容的 Apple Silicon Mac / Xcode 环境中，先从 Simulator 选择并启动 iOS 16.4 或更新的 iPhone 模拟器，再执行：
 
 ```sh
-unzip EX-Agent-1.1.0-rc.1-ios-development.zip -d ex-agent-ios
-ditto -x -k ex-agent-ios/EX-Agent-Mobile-1.1.0-rc.1-ios-simulator.zip ex-agent-ios/simulator
+unzip EX-Agent-1.1.0-rc.2-ios-development.zip -d ex-agent-ios
+ditto -x -k ex-agent-ios/EX-Agent-Mobile-1.1.0-rc.2-ios-simulator.zip ex-agent-ios/simulator
 xcrun simctl install booted ex-agent-ios/simulator/EXAgentMobile.app
 xcrun simctl launch booted com.exzone.agent.mobile
 ```

@@ -165,7 +165,9 @@ jobs:
           cd tests/web
           npx --no-install playwright install --with-deps chromium
       - name: Verify actual Web tasks, cross-device sessions and mobile layouts
-        run: node tests/web/acceptance.mjs
+        run: |
+          cargo build --locked -p agent-service -p agent-worker --bins
+          node tests/web/acceptance.mjs
       - name: Package Web only after actual same-source browser acceptance
         run: python3 scripts/package_web.py
       - name: Upload accepted standalone Web client

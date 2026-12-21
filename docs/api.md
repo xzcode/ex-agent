@@ -71,7 +71,7 @@ cargo run --locked -p agent-service -- --config /private/ex-agent/service.toml
 |---|---|
 | `GET /v1/health` | `{ "api_version": 1 }` |
 | `POST /v1/sessions` | `{id, workspace: string|null, profile, connection, worker?: string|null}`；同 ID 同配置返回已有会话，配置不同返回 409 |
-| `GET /v1/sessions/{id}` | 查询会话状态、当前请求、报告、待审批动作及清理确认 |
+| `GET /v1/sessions/{id}` | 查询会话状态、当前 request/run 身份、报告、待审批动作及清理确认 |
 | `POST /v1/sessions/{id}/runs` | `{request_id,prompt}`；先持久化请求再启动现有 Runtime |
 | `GET /v1/sessions/{id}/events?after=0&limit=100` | SQLite 原始 RuntimeEvent 分页，不删除或静默压缩；limit 范围 1–1000 |
 | `POST /v1/sessions/{id}/approve` | `{request_id,fingerprint}`；只批准当前精确动作并继续同一 run |
@@ -88,7 +88,8 @@ cargo run --locked -p agent-service -- --config /private/ex-agent/service.toml
   "id": "pilot-89b8",
   "state": "waiting_approval",
   "request_id": "run-1",
-  "report": {"status": "stopped", "reason": "approval_required"},
+  "run_id": 1,
+  "report": {"session_id": "pilot-89b8", "run_id": 1, "status": "stopped", "reason": "approval_required"},
   "pending": {
     "fingerprint": "完整 SHA-256 动作指纹",
     "tool_name": "file_write",
@@ -102,6 +103,10 @@ cargo run --locked -p agent-service -- --config /private/ex-agent/service.toml
 
 示例 `report` 为简写，实际返回完整 `RunReport`。`state` 为 `idle`、`running`、`waiting_approval`、`completed`、`failed`、`cancelled`、`unknown`。`cleanup_confirmed` 只在本地运行 future 已返回且没有未解决受限副作用时成立；发送取消、断线、到期或模型报告结束本身都不能证明清理完成。等待审批没有已派发操作，因而可以为 true，但它仍不是任务完成状态。
 
+`SessionView.run_id` 是当前 `request_id` 在 durable admission 中登记的预期 Runtime run 身份，尚无请求时为 `null`。它在第一条 Runtime checkpoint 或事件之前就存在；审批、取消、恢复和进程重启不会把它换成上一轮报告的身份，也不能据此认定任务已开始或副作用已发生。新请求和显式继续进入 `running` 时立即清除 `report`；非空报告必须同时匹配 view 的 `id` 与 `run_id`。历史事件仍完整保留，客户端展示当前任务结果时应按这两个字段过滤，不能把所有历史工具输出或上一轮 `final_answer` 当作当前结果。状态与事件分页分别读取，暂时未收到该 run 的事件时应等待同步。
+
+`run_id` 是 API v1 的增量字段；Rust DTO 用 serde default 兼容旧响应。连接尚无此字段的旧服务时，客户端只能对已经返回的终态报告做保守展示，不应由最新事件猜测 `request_id` 与 run 的关联。RunReceipt 和只读 RequestRecord 的字段保持不变，`request_id` 仍用于幂等 admission 及精确控制。
+
 独立业务验收继续由 `agent-profiles::verify_task` / 宿主 TaskContract 完成。HTTP 的 `completed` 表示 Runtime 已结束，不能代替业务合同、真实模型质量或办公内容准确性验收。
 
 ## 幂等、重启与未知结果
@@ -110,7 +115,7 @@ cargo run --locked -p agent-service -- --config /private/ex-agent/service.toml
 
 SDK 保存每次 exact approval/deny 的指纹决定，重复相同决定不会批准其他动作；同一指纹的相反决定拒绝。批准不授权任何后续工具调用。
 
-重启会打开原 Runtime checkpoint、冻结 ProfilePlan 和 journal，不自动开始任务。正常完成记录可直接查询；待审批返回原动作；执行期间崩溃的未完成请求返回 `unknown`。即使 admission 已写入而第一条 Runtime checkpoint 尚未写入，也不会自动重投原 prompt。安全 checkpoint 可由宿主明确调用 `/resume`；Core 对未知副作用继续拒绝重放。当前没有通用“人工宣告成功”或绕过 journal 的 reconciliation 接口。
+重启会打开原 Runtime checkpoint、冻结 ProfilePlan 和 journal，不自动开始任务。正常完成记录可直接查询；待审批返回原动作；执行期间崩溃的未完成请求返回 `unknown`。即使 admission 已写入而第一条 Runtime checkpoint 尚未写入，也不会自动重投原 prompt；连续重启仍保留该 `run_id`、`unknown` 和未确认清理状态，不退回空闲或暴露上一轮报告。安全 checkpoint 可由宿主明确调用 `/resume`；Core 对未知副作用继续拒绝重放。当前没有通用“人工宣告成功”或绕过 journal 的 reconciliation 接口。
 
 SQLite 同时保存 request admission 和原 Runtime 事件/执行 journal，但它们是有明确顺序的独立提交，不宣称与外部系统构成分布式事务。恢复会比猜测更保守。冻结宿主配置摘要变更后，旧会话拒绝换配置继续，应使用原配置或新会话。
 
@@ -161,7 +166,7 @@ catalog 只包含宿主已有允许项的显示信息，不暴露模型密钥、
 session index 的 `last_prompt` 是最多 240 个 Unicode 字符的预览；完整原文由原始 `user_message`
 事件及 request receipt 提供。索引查询不组装所有 Runtime，也不占用 loaded-session 槽位。
 未加载会话的索引不声明 cleanup 已确认、不返回可审批动作；前一进程记录为 running 的会话在索引中显示
-unknown，打开会话后再读取准确恢复状态。
+unknown，打开会话后再读取准确恢复状态。索引中的 `view.run_id` 同样来自当前 admission，仅附带与其 session/run 身份一致的报告。
 
 metadata 保存在独立的 `sdk_session_metadata` 表，旧会话默认 `title:null, archived:false, revision:0`。
 标题修剪两侧空白，最多 120 个 Unicode 字符且不能含控制字符。归档仅影响呈现，不取消任务、
