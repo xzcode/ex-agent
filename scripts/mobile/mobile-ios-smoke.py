@@ -114,7 +114,8 @@ def visible_screenshot(device: str, language: str, pid: str, checker: Path, outp
             content = frame.read_bytes()
             if not content.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise RuntimeError("Simulator screenshot is not a PNG")
-            report = json.loads(command(str(checker.resolve()), str(frame.resolve()), language, timeout=budget(30)))
+            # Cold Vision work shares the existing deadline; each OCR call does not renew it.
+            report = json.loads(command(str(checker.resolve()), str(frame.resolve()), language, timeout=budget()))
             frame.with_suffix(".json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
             checks = report.get("checks", {})
             valid = report.get("language") == language and report.get("valid") is True and all(

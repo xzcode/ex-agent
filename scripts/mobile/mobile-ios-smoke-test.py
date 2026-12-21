@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression coverage for the simulator device-family mismatch seen in native CI."""
+"""Regression coverage for native simulator selection, visibility deadlines, and evidence."""
 import importlib.util
 import json
 from pathlib import Path
@@ -45,6 +45,95 @@ class SimulatorSelectionTests(unittest.TestCase):
     def test_no_compatible_iphone_is_an_explicit_failure(self):
         with self.assertRaisesRegex(RuntimeError, "compatible iPhone"):
             smoke.select_phone([self.runtime], [self.ipod], {})
+
+
+class NativeVisibilityDeadlineTests(unittest.TestCase):
+    check_names = ("brandTitle", "pageTitle", "localizedCTA", "systemBannerClear")
+
+    def observe(self, frames):
+        clock = [0.0]
+        pending = iter(frames)
+        calls = []
+        originals = {}
+
+        def execute(*arguments, timeout=120):
+            if arguments[0] == "ps":
+                return "/Applications/EXAgentMobile.app/EXAgentMobile"
+            self.assertEqual(Path(arguments[0]).name, "checker")
+            self.assertEqual(arguments[-1], "zh-Hans")
+            checks, duration = next(pending)
+            calls.append({"started": clock[0], "timeout": timeout})
+            if duration > timeout:
+                clock[0] += timeout
+                raise RuntimeError("OCR exceeded its remaining shared deadline")
+            clock[0] += duration
+            # A claimed valid flag cannot replace any of the four actual checks.
+            return json.dumps({"language": "zh-Hans", "valid": True, "checks": checks})
+
+        def capture(*arguments, timeout=120):
+            self.assertEqual(arguments[:3], ("io", "owned-device", "screenshot"))
+            path = Path(arguments[-1])
+            content = b"\x89PNG\r\n\x1a\noriginal-frame-" + str(len(originals) + 1).encode()
+            path.write_bytes(content)
+            originals[path.name] = content
+            return ""
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            result = None
+            error = None
+            with patch.object(smoke, "command", side_effect=execute), \
+                 patch.object(smoke, "simctl", side_effect=capture), \
+                 patch.object(smoke.time, "monotonic", side_effect=lambda: clock[0]), \
+                 patch.object(smoke.time, "sleep", side_effect=advance):
+                try:
+                    result = smoke.visible_screenshot("owned-device", "zh-Hans", "123", Path("checker"), output)
+                except RuntimeError as failure:
+                    error = failure
+            summary = json.loads((output / "visibility-zh-Hans.json").read_text())
+            retained = {path.name: path.read_bytes() for path in (output / "frames-zh-Hans").glob("*.png")}
+            accepted = (output / "ios-connections-zh-Hans.png").exists()
+        self.assertEqual(retained, originals)
+        return {"result": result, "error": error, "summary": summary, "calls": calls,
+                "elapsed": clock[0], "captured": len(originals), "accepted": accepted}
+
+    def test_cold_ocr_over_thirty_seconds_uses_one_shared_deadline(self):
+        checks = dict.fromkeys(self.check_names, True)
+        observed = self.observe([(checks, 45), (checks, 20)])
+        self.assertIsNone(observed["error"])
+        self.assertEqual(observed["result"]["consecutiveVisibleFrames"], 2)
+        self.assertEqual(observed["captured"], 2)
+        self.assertTrue(observed["accepted"])
+        self.assertGreater(observed["calls"][0]["timeout"], 30)
+        for call in observed["calls"]:
+            self.assertEqual(call["started"] + call["timeout"], 120)
+
+    def test_each_failed_check_resets_the_two_consecutive_frame_requirement(self):
+        checks = dict.fromkeys(self.check_names, True)
+        for name in self.check_names:
+            with self.subTest(check=name):
+                observed = self.observe([(checks, 0), ({**checks, name: False}, 0),
+                                         (checks, 0), (checks, 0)])
+                self.assertIsNone(observed["error"])
+                self.assertEqual(observed["captured"], 4)
+                self.assertEqual([attempt["valid"] for attempt in observed["summary"]["attempts"]],
+                                 [True, False, True, True])
+                self.assertEqual(observed["result"]["consecutiveVisibleFrames"], 2)
+
+    def test_one_valid_frame_cannot_extend_the_deadline_or_pass(self):
+        checks = dict.fromkeys(self.check_names, True)
+        observed = self.observe([(checks, 90), (checks, 90)])
+        self.assertIsInstance(observed["error"], RuntimeError)
+        self.assertEqual(observed["elapsed"], 120)
+        self.assertEqual(observed["summary"]["status"], "failed")
+        self.assertEqual(len(observed["summary"]["attempts"]), 1)
+        self.assertEqual(observed["captured"], 2)
+        self.assertFalse(observed["accepted"])
+        for call in observed["calls"]:
+            self.assertEqual(call["started"] + call["timeout"], 120)
 
 
 class NativeLogRedactionTests(unittest.TestCase):

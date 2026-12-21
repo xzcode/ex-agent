@@ -235,10 +235,49 @@ jobs:
       - name: Smoke packaged interfaces
         shell: bash
         run: |
-          ./target/release/ex-agent --version
-          ./target/release/ex-agent --demo --prompt /chain
-          ./target/release/ex-agent-service --help
-          ./target/release/ex-agent-worker --help
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          def run(name, *arguments):
+              suffix = ".exe" if sys.platform == "win32" else ""
+              executable = (Path("target/release") / (name + suffix)).resolve(strict=True)
+              # Keep literal prompts out of Git Bash/MSYS path argument conversion.
+              argv = [str(executable), *arguments]
+              print("Running:", json.dumps(argv), flush=True)
+              result = subprocess.run(argv, shell=False, capture_output=True,
+                                      text=True, encoding="utf-8")
+              print(result.stdout, end="", flush=True)
+              print(result.stderr, end="", file=sys.stderr, flush=True)
+              result.check_returncode()
+              return result.stdout
+
+          def verify_chain(output):
+              prefix = "Run report: "
+              reports = [line[len(prefix):] for line in output.splitlines()
+                         if line.startswith(prefix)]
+              if len(reports) != 1:
+                  raise SystemExit("Expected exactly one CLI run report")
+              report = json.loads(reports[0])
+              expected = {"status": "completed", "reason": "final_answer",
+                          "final_answer": "结果：600"}
+              if not isinstance(report, dict) or any(report.get(k) != v for k, v in expected.items()):
+                  raise SystemExit("CLI /chain did not complete with the expected final answer")
+              stats = report.get("stats")
+              expected_stats = {"attempts": 3, "responses": 3, "tool_attempts": 2,
+                                "tool_successes": 2, "tool_failures": 0}
+              if not isinstance(stats, dict) or any(type(stats.get(k)) is not int or stats[k] != v
+                                                    for k, v in expected_stats.items()):
+                  raise SystemExit("CLI /chain did not execute the expected model/tool feedback loop")
+              print("Verified literal /chain: completed, 600, 2 successful tools", flush=True)
+
+          run("ex-agent", "--version")
+          verify_chain(run("ex-agent", "--demo", "--prompt", "/chain"))
+          run("ex-agent-service", "--help")
+          run("ex-agent-worker", "--help")
+          PY
       - name: Package binaries and capability manifest
         run: python scripts/package_release.py --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
