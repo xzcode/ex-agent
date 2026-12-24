@@ -9,7 +9,7 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-    <key>EXReleaseVersion</key><string>1.1.0-rc.3</string>
+    <key>EXReleaseVersion</key><string>1.1.0-rc.4</string>
     <key>EXBuildRevision</key><string>$(EX_AGENT_BUILD_REVISION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to your EX Agent workspace on your local network.</string>

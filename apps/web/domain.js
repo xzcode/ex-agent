@@ -65,7 +65,8 @@ export function receiptMatches(receipt, submission) {
 export function projectEvents(events) {
   const cards = [];
   const keyed = new Map();
-  const add = (key, card) => { if (!keyed.has(key)) { cards.push(card); keyed.set(key, card); } return keyed.get(key); };
+  // Card keys belong to one session; DOM caches must also retain that scope.
+  const add = (key, card) => { if (!keyed.has(key)) { card.key = key; cards.push(card); keyed.set(key, card); } return keyed.get(key); };
   for (const envelope of events) {
     const e = envelope.event;
     // turn_id identifies the user turn, including every tool/model step.
@@ -103,6 +104,56 @@ export function projectEvents(events) {
     }
   }
   return cards.filter(card => card.kind !== 'assistant' || card.text);
+}
+
+/** Read only the tool part already present in this projected card. */
+export function toolPartText(card, part) {
+  if (card?.kind !== 'tool' || !['arguments', 'output'].includes(part) || !Object.hasOwn(card, part) || card[part] === undefined) return undefined;
+  return typeof card[part] === 'string' ? card[part] : formatJson(card[part]);
+}
+
+/** One literal match per loaded card, in transcript order. Snippets remain untrusted text. */
+export function findTranscriptMatches(cards, query) {
+  const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (!needle || !Array.isArray(cards)) return [];
+  const matches = [];
+  const matchedKeys = new Set();
+  for (const card of cards) {
+    if (!card || typeof card.key !== 'string' || !card.key || matchedKeys.has(card.key)) continue;
+    const parts = card.kind === 'tool'
+      ? [['name', card.name], ['arguments', toolPartText(card, 'arguments')], ['output', toolPartText(card, 'output')]]
+      : ['user', 'assistant', 'notice'].includes(card.kind) ? [['text', card.text]] : [];
+    for (const [part, text] of parts) {
+      if (typeof text !== 'string') continue;
+      const lowered = text.toLowerCase();
+      const index = lowered.indexOf(needle);
+      if (index < 0) continue;
+      matches.push({ key: card.key, kind: card.kind, part, snippet: transcriptSnippet(text, lowered, index) });
+      matchedKeys.add(card.key);
+      break;
+    }
+  }
+  return matches;
+}
+
+function transcriptSnippet(text, lowered, index) {
+  // Unicode lowercasing can expand a character, so a folded offset is not
+  // always the corresponding offset in the original text (for example, İ).
+  let originalIndex = index;
+  if (lowered.length !== text.length) {
+    originalIndex = 0;
+    let offset = 0;
+    for (const character of text) {
+      const length = character.toLowerCase().length;
+      if (offset + length > index) break;
+      offset += length;
+      originalIndex += character.length;
+    }
+  }
+  let start = Math.max(0, originalIndex - 40);
+  if (start > 0 && /[\uDC00-\uDFFF]/.test(text[start]) && /[\uD800-\uDBFF]/.test(text[start - 1])) start--;
+  const excerpt = Array.from(text.slice(start, start + 320)).slice(0, 158).join('');
+  return (start ? '…' : '') + excerpt + (start + excerpt.length < text.length ? '…' : '');
 }
 
 const validRunId = value => Number.isSafeInteger(value) && value > 0;

@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -77,6 +77,8 @@ function exAgentApp() {
     navigationCollapsed:savedLayout?.navigationCollapsed===true,inspectorWidth:Number.isFinite(savedLayout?.inspectorWidth)?savedLayout.inspectorWidth:360,focusRestore:null,
     composerContext:readStorage('sessionStorage','ex-agent:composer-context:v1',null),homeCreate:null,createError:null,environmentGroups:[],
     drafts:readStorage('sessionStorage','ex-agent:drafts',{}),submissions:readStorage('sessionStorage','ex-agent:submissions',{}),
+    readingPositions:new Map(),pendingReading:null,followLatest:true,newContent:false,historyHasMore:true,adjustingScroll:false,
+    find:{open:false,query:'',key:null,matches:[],opener:null},
     uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,
   };
   state.drafts=recordObject(state.drafts);
@@ -85,6 +87,7 @@ function exAgentApp() {
     if (!safeId(id) || !item || !safeId(item.requestId) || item.sessionId!==id || typeof item.prompt!=='string' || utf8Length(item.prompt)>4194304) delete state.submissions[id];
   }
   const isMobile = () => window.innerWidth<=760;
+  const atLatest = box => box.scrollHeight-box.scrollTop-box.clientHeight<=8;
   const $ = selector => document.querySelector(selector);
   const label = name => h(t(name));
   const button = (action,name,options={}) => `<button type="button" class="button ${options.className??''}" data-action="${action}" ${options.disabled?'disabled':''} ${options.testId?`data-testid="${options.testId}"`:''}>${options.icon?icon(options.icon):''}${label(name)}</button>`;
@@ -226,6 +229,7 @@ function exAgentApp() {
           <div class="topbar-title"><strong id="session-name">EX Agent</strong><small id="session-context">${label('tagline')}</small></div>
           <div class="topbar-tools"><button type="button" id="connection-badge" class="connection-badge" data-action="refresh" aria-label="${label('refreshState')}"></button><span id="task-pill"></span><span class="topbar-separator"></span>
             ${iconButton('new-session','newSession','plus','data-testid="new-session"')}
+            ${iconButton('find-conversation','findConversation','search','data-testid="find-conversation"')}
             ${iconButton('toggle-inspector','showInspector','panel','data-testid="toggle-inspector"')}
             ${iconButton('focus-conversation','focusConversation','focus','data-layout="desktop-only" data-testid="focus-conversation"')}
             ${iconButton('session-options','sessionOptions','more','data-testid="session-options"')}
@@ -234,13 +238,14 @@ function exAgentApp() {
         </header>
         <div id="workspace" class="workspace">
           <section class="chat-column">
-            <div id="conversation" class="conversation-scroll" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
-            <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}${label('jumpLatest')}</button>
+            <div id="conversation-find" class="conversation-find" role="search" aria-label="${label('findConversation')}" hidden><div class="search-field">${icon('search')}<input id="conversation-find-input" data-testid="conversation-find-input" type="search" aria-label="${label('findConversation')}" placeholder="${label('findPlaceholder')}" autocomplete="off"></div><span id="find-count" class="find-count" role="status"></span>${iconButton('find-prev','previousMatch','arrow')}${iconButton('find-next','nextMatch','down')}${iconButton('close-find','close','close')}<p id="find-scope" class="find-scope"></p></div>
+            <div class="conversation-viewport"><div id="conversation" class="conversation-scroll" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}<span>${label('jumpLatest')}</span></button></div>
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <div id="composer-context" class="composer-context composer-scope" data-testid="composer-context"></div>
               <form id="composer-form" class="composer">
                 <textarea id="prompt" data-testid="prompt" rows="2" spellcheck="true" placeholder="${label('promptPlaceholder')}" aria-label="${label('promptPlaceholder')}"></textarea>
-                <div class="composer-bottom"><button type="button" class="context-control" data-action="composer-picker" data-kind="profile" id="profile-control" data-testid="composer-profile"></button><span class="spacer"></span><button type="button" class="model-control" data-action="composer-picker" data-kind="model" id="model-control" data-testid="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><div id="run-control"></div></div>
+                <div class="composer-bottom">${iconButton('composer-actions','composerActions','plus','id="composer-actions" data-testid="composer-actions"')}<button type="button" class="context-control" data-action="composer-picker" data-kind="profile" id="profile-control" data-testid="composer-profile"></button><span class="spacer"></span><button type="button" class="model-control" data-action="composer-picker" data-kind="model" id="model-control" data-testid="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><div id="run-control"></div></div>
               </form>
               <div id="composer-footer" class="composer-footer"><span class="draft-label">${label('draftSaved')}</span><span class="shortcut-label">${label('sendShortcut')} · ${label('inputHint')}</span></div>
               <div id="demo-note" class="demo-note" hidden></div>
@@ -262,18 +267,39 @@ function exAgentApp() {
     $('[data-action="open-navigation"]').classList.add('mobile-only');
     $('[data-action="toggle-navigation"]').classList.add('desktop-only','navigation-toggle');
     $('[data-action="focus-conversation"]').classList.add('desktop-only');
+    $('#composer-actions').classList.add('command-trigger');
     $('#inspector [data-action="toggle-inspector"]').classList.add('desktop-only');
     $('#prompt').value=currentDraft();
+    $('#conversation-find-input').value=state.find.query;
     $('#prompt').addEventListener('input',()=>{saveDraft();resizeComposer();updateSendAvailability();});
-    $('#prompt').addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&!event.isComposing){event.preventDefault();submitTask();}});
+    $('#prompt').addEventListener('keydown',event=>{
+      if(event.isComposing)return;
+      if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();submitTask();}
+      else if(event.key==='ArrowUp'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&event.target.value===''){
+        if(restorePrompt())event.preventDefault();
+      }
+    });
     $('#composer-form').addEventListener('submit',event=>{event.preventDefault();submitTask();});
     $('#session-search').addEventListener('input',event=>{state.query=event.target.value;renderSessions();});
-    $('#conversation').addEventListener('scroll',()=>{const box=$('#conversation');$('#jump-latest').hidden=box.scrollHeight-box.scrollTop-box.clientHeight<100;});
+    $('#conversation').addEventListener('scroll',()=>{
+      if(state.adjustingScroll||state.pendingReading)return;
+      const box=$('#conversation');state.followLatest=atLatest(box);
+      if(state.followLatest)state.newContent=false;
+      updateJump();saveReadingPosition();
+    });
+    for(const type of ['wheel','touchstart','pointerdown','keydown'])$('#conversation').addEventListener(type,()=>{state.pendingReading=null;},{passive:true});
+    $('#conversation-find-input').addEventListener('input',event=>{state.find.query=event.target.value;state.find.key=null;renderFind(true);});
+    $('#conversation-find-input').addEventListener('keydown',event=>{
+      if(event.isComposing)return;
+      if(event.key==='Enter'){event.preventDefault();moveFind(event.shiftKey?-1:1);}
+      else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeFind();}
+    });
     setupInspectorResize();
     renderSessions();renderHeader();renderConversation(true);renderComposer();renderInspector();renderLayout();resizeComposer();
   }
   async function enterWorkspace() {
     state.homeCreate=null;state.createError=null;
+    state.readingPositions.clear();resetReader(null);
     state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.syncing=false;state.busy=false;state.admittedRequests.clear();state.seenCursors.clear();
     renderShell();
     const epoch=state.authEpoch;
@@ -389,6 +415,7 @@ function exAgentApp() {
     badge.title=t('connectionState')+': '+t(state.connection);
     badge.innerHTML=`<span class="status-dot"></span><span>${label(state.connection)}</span>`;
     $('[data-testid="session-options"]').disabled=!state.selectedId;
+    $('[data-testid="find-conversation"]').disabled=!state.selectedId;
     for(const control of document.querySelectorAll('[data-action="new-session"]'))control.disabled=!state.catalog;
   }
   function togglePin(id) {
@@ -465,7 +492,7 @@ function exAgentApp() {
   }
   async function selectSession(id,navigate=true) {
     if(!safeId(id))return;
-    saveDraft();state.selectionEpoch++;state.selectedId=id;state.view=entry()?.view??null;state.events=[];state.cursor=0;state.eventError=false;state.historyLimited=false;state.loadError=null;state.syncing=false;state.tab='conversation';
+    saveDraft();saveReadingPosition();resetReader(id);state.selectionEpoch++;state.selectedId=id;state.view=entry()?.view??null;state.events=[];state.cursor=0;state.eventError=false;state.historyLimited=false;state.loadError=null;state.syncing=false;state.tab='conversation';
     state.createError=null;collapsedGroups.delete(sessionEnvironment(entry()).key);saveCollapsedGroups();
     closeModal(false);$('.shell')?.classList.remove('navigation-open');
     if(navigate)setRoute(id,'conversation');
@@ -498,7 +525,7 @@ function exAgentApp() {
       let more=false;
       if(page){
         try{
-          const next=validateEventPage(page,id,cursor);more=page.has_more;
+          const next=validateEventPage(page,id,cursor);more=page.has_more;state.historyHasMore=more;
           state.events.push(...page.events);state.cursor=next;
           if(state.events.length>12000){state.events.splice(0,state.events.length-12000);state.historyLimited=true;}
         }catch{state.eventError=true;notify(t('eventGap'));}
@@ -519,8 +546,12 @@ function exAgentApp() {
     return `<div class="welcome"><img class="welcome-emblem" src="/icon.svg" alt=""><h1>${label('welcomeTitle')}</h1><p>${label('welcomeBody')}</p></div>`;
   }
   function toolHtml(card) {
-    const output=card.output!==undefined?`<div class="tool-output"><h4 class="tool-detail-label">${label('viewOriginal')}</h4><pre tabindex="0">${h(formatJson(card.output))}</pre></div>`:'';
-    const args=card.arguments?`<div class="tool-output"><h4 class="tool-detail-label">${label('arguments')}</h4><pre tabindex="0">${h(typeof card.arguments==='string'?card.arguments:formatJson(card.arguments))}</pre></div>`:'';
+    const partHtml=part=>{
+      const text=toolPartText(card,part);if(text===undefined)return '';
+      const attributes=`data-card-key="${h(card.key)}" data-part="${part}"`;
+      return `<div class="tool-output"><div class="tool-part-head"><h4 class="tool-detail-label">${label(part==='arguments'?'arguments':'viewOriginal')}</h4><div class="tool-part-actions">${iconButton('copy-tool-part',part==='arguments'?'copyArguments':'copyOutput','copy',attributes)}${iconButton('open-tool-part','readFullText','focus',attributes)}</div></div><pre tabindex="0" data-tool-part="${part}">${h(text)}</pre></div>`;
+    };
+    const output=partHtml('output'),args=partHtml('arguments');
     const status=card.status??'planned';
     let argumentsValue=card.arguments;
     if(typeof argumentsValue==='string')try{argumentsValue=JSON.parse(argumentsValue);}catch{argumentsValue=null;}
@@ -530,30 +561,159 @@ function exAgentApp() {
     const brief=actual===undefined?'':String(typeof value==='string'?value:formatJson(value)??'').replace(/\s+/g,' ').slice(0,180);
     return `<details class="tool-card" data-tool-id="${h(String(card.runId)+':'+card.callId)}" data-tool-run-id="${h(card.runId)}"><summary>${icon('tool')}<span class="tool-summary"><strong>${h(card.name??t('tool'))}</strong>${target?`<small>${h(target.replace(/\s+/g,' ').slice(0,180))}</small>`:''}${brief?`<small>${h(brief)}</small>`:''}</span><span class="pill state-${status==='error'?'error':status}">${h(t(status))}</span>${icon('chevron','class="chevron"')}</summary>${args}${output}</details>`;
   }
+  function resetReader(id) {
+    closeFind(false);state.find.query='';state.find.key=null;state.find.matches=[];
+    if($('#conversation-find-input'))$('#conversation-find-input').value='';
+    state.pendingReading=id?state.readingPositions.get(id)??null:null;
+    state.followLatest=state.pendingReading?.following??true;state.newContent=false;state.historyHasMore=true;
+  }
+  function readingPosition() {
+    const box=$('#conversation'),target=$('#transcript');
+    if(!box||!target||!box.clientHeight||target.dataset.session!==state.selectedId)return null;
+    const top=box.getBoundingClientRect().top;
+    const card=[...target.children].find(node=>node.getBoundingClientRect().bottom>top+1);
+    return {key:card?.dataset.cardKey??null,offset:card?card.getBoundingClientRect().top-top:0,top:box.scrollTop,following:state.followLatest&&atLatest(box)};
+  }
+  function saveReadingPosition() {
+    if(!state.selectedId||state.pendingReading)return;
+    const position=readingPosition();if(position)state.readingPositions.set(state.selectedId,position);
+  }
+  function adjustScroll(action) {
+    state.adjustingScroll=true;action();
+    requestAnimationFrame(()=>{state.adjustingScroll=false;updateJump();});
+  }
+  function updateJump() {
+    const box=$('#conversation'),button=$('#jump-latest');if(!box||!button)return;
+    button.hidden=!state.selectedId||atLatest(box);
+    const text=button.querySelector('span');if(text)text.textContent=t(state.newContent?'newContent':'jumpLatest');
+  }
+  function jumpLatest() {
+    const box=$('#conversation');if(!box)return;
+    state.pendingReading=null;state.followLatest=true;state.newContent=false;
+    adjustScroll(()=>{box.scrollTop=box.scrollHeight;});saveReadingPosition();
+  }
+  // Reuse each session-scoped card and unchanged descendants. Appending events
+  // must not replace earlier log scrollers, selection nodes or focused controls.
+  function patchTranscriptNode(node,next) {
+    if(node.nodeType!==next.nodeType||node.nodeType===1&&node.tagName!==next.tagName){node.replaceWith(next);return next;}
+    if(node.nodeType===3){
+      if(node.data!==next.data){if(next.data.startsWith(node.data))node.appendData(next.data.slice(node.data.length));else node.data=next.data;}
+      return node;
+    }
+    if(node.nodeType!==1)return node;
+    for(const attr of [...node.attributes])if(!['open','data-rendered'].includes(attr.name)&&!next.hasAttribute(attr.name))node.removeAttribute(attr.name);
+    for(const attr of next.attributes)if(attr.name!=='open'&&node.getAttribute(attr.name)!==attr.value)node.setAttribute(attr.name,attr.value);
+    let child=node.firstChild;
+    for(const incoming of [...next.childNodes]){
+      if(child){const after=child.nextSibling;patchTranscriptNode(child,incoming);child=after;}
+      else node.appendChild(incoming);
+    }
+    while(child){const after=child.nextSibling;child.remove();child=after;}
+    return node;
+  }
   function renderConversation(force=false) {
     const box=$('#conversation'),target=$('#transcript');if(!box||!target)return;
-    const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<110;
-    const scrollTop=box.scrollTop;const openTools=[...target.querySelectorAll('details[open]')].map(item=>item.dataset.toolId);
-    let content='';
-    if(state.loadError&&!state.events.length)content=`<div class="notice danger">${icon('warning')}<div><strong>${h(state.loadError)}</strong>${button('refresh','retryConnection',{icon:'refresh'})}</div></div>`;
-    if(!state.selectedId)content+=welcomeHtml();
+    const session=state.selectedId??'';
+    const hadContent=target.dataset.session===session&&state.cards.length>0,wasRestoring=Boolean(state.pendingReading);
+    const position=state.pendingReading??readingPosition();
+    if(target.dataset.session!==session){target.replaceChildren();target.dataset.session=session;}
+    const selection=window.getSelection();
+    const reviewing=Boolean(selection&&!selection.isCollapsed&&target.contains(selection.anchorNode))||target.contains(document.activeElement);
+    const following=(position?.following??state.followLatest)&&!reviewing&&!state.find.open;
+    if(!following)state.followLatest=false;
+    const records=[];
+    const add=(key,html)=>records.push({key,html});
+    state.cards=state.selectedId?projectEvents(state.events):[];
+    if(state.loadError&&!state.events.length)add('@load-error',`<div class="notice danger">${icon('warning')}<div><strong>${h(state.loadError)}</strong>${button('refresh','retryConnection',{icon:'refresh'})}</div></div>`);
+    if(!state.selectedId)add('@welcome',welcomeHtml());
     else {
-      state.cards=projectEvents(state.events);
-      if(state.historyLimited)content+=`<div class="event-truncated">${h(t('eventsLimited',{count:state.events.length}))}</div>`;
-      if(state.eventError)content+=`<div class="notice danger">${icon('warning')}<div><strong>${label('syncPaused')}</strong><p>${label('eventGap')}</p>${button('reload-history','reloadHistory')}<p>${label('noHistoryReplay')}</p></div></div>`;
-      if(!state.cards.length&&!state.loadError)content+=`<div class="empty-conversation"><img src="/icon.svg" alt=""><h2>${label('noMessages')}</h2><p>${label('noMessagesBody')}</p></div>`;
-      content+=state.cards.map((card,index)=>{
-        if(card.kind==='tool')return toolHtml(card);
-        if(card.kind==='notice')return `<div class="notice danger">${icon('warning')}<div>${h(card.text)}</div></div>`;
-        const user=card.kind==='user';
-        return `<article class="message ${card.kind}" data-message-sequence="${card.sequence}"><div class="message-head"><span class="avatar">${user?(language==='zh'?'你':'Y'):'<img src="/icon.svg" alt="">'}</span><strong>${label(user?'you':'assistant')}</strong><button type="button" class="text-button" data-action="copy-message" data-index="${index}" aria-label="${label('copy')}">${label('copy')}</button></div><div class="message-body">${user?h(card.text):markdown(card.text,t('copyCode'))}</div></article>`;
-      }).join('');
+      if(state.historyLimited)add('@limited',`<div class="event-truncated">${h(t('eventsLimited',{count:state.events.length}))}</div>`);
+      if(state.eventError)add('@event-error',`<div class="notice danger">${icon('warning')}<div><strong>${label('syncPaused')}</strong><p>${label('eventGap')}</p>${button('reload-history','reloadHistory')}<p>${label('noHistoryReplay')}</p></div></div>`);
+      if(!state.cards.length&&!state.loadError)add('@empty',`<div class="empty-conversation"><img src="/icon.svg" alt=""><h2>${label('noMessages')}</h2><p>${label('noMessagesBody')}</p></div>`);
+      for(const card of state.cards){
+        if(card.kind==='tool'){add(card.key,toolHtml(card));continue;}
+        if(card.kind==='notice'){add(card.key,`<div class="notice danger">${icon('warning')}<div>${h(card.text)}</div></div>`);continue;}
+        const user=card.kind==='user',attributes=`data-card-key="${h(card.key)}"`;
+        add(card.key,`<article class="message ${card.kind}" data-message-sequence="${card.sequence}"><div class="message-head"><span class="avatar">${user?(language==='zh'?'你':'Y'):'<img src="/icon.svg" alt="">'}</span><strong>${label(user?'you':'assistant')}</strong><div class="message-actions">${user?iconButton('reuse-message','addToDraft','edit',attributes):''}${iconButton('copy-message','copy','copy',attributes)}</div></div><div class="message-body">${user?h(card.text):markdown(card.text,t('copyCode'))}</div></article>`);
+      }
     }
-    if(force||target.dataset.rendered!==content){
-      setHtml(target,content);
-      for(const item of target.querySelectorAll('details'))if(openTools.includes(item.dataset.toolId))item.open=true;
-      if(force||nearBottom){box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;}else{box.scrollTop=scrollTop;$('#jump-latest').hidden=false;}
+    const existing=new Map([...target.children].map(node=>[node.dataset.cardKey,node]));
+    let cursor=target.firstChild,changed=false;
+    for(const {key,html} of records){
+      let node=existing.get(key);existing.delete(key);
+      if(!node||node.dataset.rendered!==html){
+        const template=document.createElement('template');template.innerHTML=html;const next=template.content.firstElementChild;
+        next.dataset.cardKey=key;node=node?patchTranscriptNode(node,next):next;node.dataset.rendered=html;changed=true;
+      }
+      if(node===cursor)cursor=node.nextSibling;else target.insertBefore(node,cursor);
     }
+    for(const node of existing.values()){node.remove();changed=true;}
+    if(changed||force||state.pendingReading&&!state.historyHasMore){
+      const anchor=position?.key?[...target.children].find(node=>node.dataset.cardKey===position.key):null;
+      adjustScroll(()=>{
+        if(following){box.scrollTop=box.scrollHeight;state.pendingReading=null;state.newContent=false;}
+        else if(anchor){box.scrollTop+=anchor.getBoundingClientRect().top-box.getBoundingClientRect().top-position.offset;if(!state.historyHasMore)state.pendingReading=null;}
+        else if(!state.historyHasMore){box.scrollTop=position?.top??box.scrollTop;state.pendingReading=null;}
+      });
+      if(changed&&hadContent&&!following&&!wasRestoring)state.newContent=true;
+    }
+    renderFind(false);updateJump();saveReadingPosition();
+  }
+  function openFind() {
+    if(!state.selectedId)return;
+    if(!state.find.open)state.find.opener=document.activeElement;
+    state.find.open=true;state.followLatest=false;state.pendingReading=null;
+    state.tab='conversation';setRoute(state.selectedId,'conversation');renderLayout();
+    $('#conversation-find').hidden=false;renderFind(false);$('#conversation-find-input').focus();$('#conversation-find-input').select();
+  }
+  function closeFind(restore=true) {
+    state.find.open=false;if($('#conversation-find'))$('#conversation-find').hidden=true;
+    for(const node of document.querySelectorAll('#transcript > .search-hit'))node.classList.remove('search-hit','search-current');
+    if(restore){const opener=state.find.opener?.isConnected&&state.find.opener.getClientRects().length?state.find.opener:$('[data-testid="find-conversation"]');opener?.focus({preventScroll:true});}state.find.opener=null;
+  }
+  function renderFind(scroll=false) {
+    const bar=$('#conversation-find');if(!bar)return;
+    bar.hidden=!state.find.open||!state.selectedId;
+    if(bar.hidden)return;
+    const matches=findTranscriptMatches(state.cards,state.find.query);state.find.matches=matches;
+    let index=matches.findIndex(item=>item.key===state.find.key);if(index<0)index=matches.length?0:-1;
+    state.find.key=matches[index]?.key??null;
+    $('#find-count').textContent=state.find.query.trim()?t('findCount',{current:index+1,total:matches.length}):'';
+    $('#find-scope').textContent=(state.find.query.trim()&&!matches.length?t('noFindMatches')+' · ':'')+t('findScope',{count:state.cards.length});
+    for(const action of ['find-prev','find-next'])bar.querySelector('[data-action="'+action+'"]').disabled=!matches.length;
+    const keys=new Set(matches.map(item=>item.key));
+    for(const node of $('#transcript').children){node.classList.toggle('search-hit',keys.has(node.dataset.cardKey));node.classList.toggle('search-current',node.dataset.cardKey===state.find.key);}
+    if(scroll)scrollToFind();
+  }
+  function scrollToFind() {
+    const target=[...$('#transcript').children].find(node=>node.dataset.cardKey===state.find.key);if(!target)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    const box=$('#conversation');state.followLatest=false;state.pendingReading=null;
+    adjustScroll(()=>{box.scrollTop+=target.getBoundingClientRect().top-box.getBoundingClientRect().top-14;});saveReadingPosition();
+  }
+  function moveFind(direction) {
+    const matches=state.find.matches;if(!matches.length)return;
+    const current=matches.findIndex(item=>item.key===state.find.key);
+    state.find.key=matches[(current+direction+matches.length)%matches.length].key;renderFind(true);
+  }
+  function cardByKey(key){return state.cards.find(card=>card.key===key);}
+  function addPromptToDraft(text) {
+    const input=$('#prompt');if(!input||input.disabled||typeof text!=='string')return false;
+    const next=input.value?input.value+'\n\n'+text:text;
+    if(utf8Length(next)>(state.catalog?.max_prompt_bytes??0)){notify(t('promptTooLarge'));return false;}
+    input.value=next;saveDraft();resizeComposer();updateSendAvailability();
+    state.tab='conversation';setRoute(state.selectedId,'conversation');renderLayout();
+    input.focus({preventScroll:true});input.setSelectionRange(next.length,next.length);notify(t('addedToDraft'));return true;
+  }
+  function restorePrompt() {
+    if(!state.selectedId||state.historyHasMore||state.eventError||$('#prompt')?.value)return false;
+    const card=state.cards.findLast(item=>item.kind==='user');return card?addPromptToDraft(card.text):false;
+  }
+  function openToolPart(key,part,source) {
+    const card=cardByKey(key),text=toolPartText(card,part);if(text===undefined)return;
+    textPreview('tool-output',part==='arguments'?'arguments':'viewOriginal',text,t('toolTextScope'));
+    state.modalContext.returnControl={id:state.selectedId,auth:state.authEpoch,key,part,scope:source?.closest('#inspector-content')?'#inspector-content':'#transcript'};
+    modal.classList.add('tool-output-modal');
   }
   function renderComposer() {
     if(!$('#prompt'))return;
@@ -569,6 +729,7 @@ function exAgentApp() {
     profileControl.disabled=!state.catalog||state.busy||(selected&&!config);profileControl.title=t(selected?'newWithSettings':'chooseProfile');
     profileControl.setAttribute('aria-label',t('chooseProfile')+': '+t(suggested?.profile??'chooseProfile'));
     const input=$('#prompt');input.placeholder=t(selected?'promptPlaceholder':'startPlaceholder');input.disabled=Boolean(currentSubmission())||state.busy;
+    for(const control of document.querySelectorAll('#transcript [data-action="reuse-message"]'))control.disabled=input.disabled;
     const running=state.view?.state==='running'&&!awaitingAdmissionView();
     setHtml($('#run-control'),running?button('stop','stop',{className:'danger send-button',icon:'stop',disabled:state.busy,testId:'stop-task'}):`<button type="submit" class="button primary send-button" data-testid="send-task" id="send-task" aria-label="${label(state.busy?'sending':'send')}">${label(state.busy?'sending':'send')}${icon('arrow')}</button>`);
     let banners='';
@@ -704,8 +865,16 @@ function exAgentApp() {
     if(!modal.open)return;
     const active=document.activeElement;
     const shouldRestore=restore&&(!active||active===document.body||modal.contains(active));
+    const returnControl=state.modalContext?.returnControl;
     modal.close();state.modalVersion++;state.modalContext=null;state.popoverAnchor=null;
-    if(shouldRestore&&state.opener?.isConnected)state.opener.focus();
+    if(shouldRestore){
+      let opener=state.opener;
+      if(!opener?.isConnected&&returnControl?.id===state.selectedId&&returnControl.auth===state.authEpoch){
+        opener=[...document.querySelectorAll(returnControl.scope+' [data-action="open-tool-part"]')].find(node=>node.dataset.cardKey===returnControl.key&&node.dataset.part===returnControl.part);
+      }
+      if(!opener?.isConnected||!opener.getClientRects().length){const prompt=$('#prompt');opener=prompt&&!prompt.disabled&&prompt.getClientRects().length?prompt:$('[data-testid="find-conversation"]');}
+      opener?.focus({preventScroll:true});
+    }
     state.opener=null;
   }
   function availableContext(preferredProfile=null,base=rememberedContext) {
@@ -728,7 +897,7 @@ function exAgentApp() {
     writeStorage('sessionStorage','ex-agent:composer-context:v1',config);
   }
   function newDraft(groupKey=null) {
-    saveDraft();
+    saveDraft();saveReadingPosition();resetReader(null);
     const retained=state.drafts['@new']?.trim()?state.composerContext:null;
     let base=retained??entry()?.config??state.composerContext??rememberedContext;
     if(groupKey){
@@ -982,34 +1151,77 @@ function exAgentApp() {
     const body=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section>
       <section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section>
       <section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}</small></div></div>`).join('')}</div><p class="small muted readable">${label('hostConfiguration')}</p></section>
-      <section class="setting-section"><h3>${label('shortcuts')}</h3><div class="shortcut-row"><span>${label('searchSessions')}</span><kbd>⌘ / Ctrl K</kbd></div><div class="shortcut-row"><span>${label('send')}</span><kbd>⌘ / Ctrl Enter</kbd></div><div class="shortcut-row"><span>${label('close')}</span><kbd>Esc</kbd></div></section>
+      <section class="setting-section"><h3>${label('shortcuts')}</h3><div class="shortcut-row"><span>${label('findConversation')}</span><kbd>⌘ / Ctrl F</kbd></div><div class="shortcut-row"><span>${label('restorePrompt')}</span><kbd>↑</kbd></div><div class="shortcut-row"><span>${label('commandTitle')}</span><kbd>⌘ / Ctrl K</kbd></div><div class="shortcut-row"><span>${label('send')}</span><kbd>⌘ / Ctrl Enter</kbd></div><div class="shortcut-row"><span>${label('close')}</span><kbd>Esc</kbd></div></section>
       <section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="small muted readable">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
     showModal('settings',t('settings'),body,{footer:button('confirm-logout','logout',{className:'danger left',icon:'logout'})+button('close-modal','close')});
   }
   function updatePreference(kind,value) {
     if(kind==='language'&&!['zh','en'].includes(value)||kind==='theme'&&!['system','light','dark'].includes(value))return;
-    saveDraft();if(kind==='language'){language=value;t=translator(language);}else theme=value;
+    saveDraft();saveReadingPosition();state.pendingReading=state.readingPositions.get(state.selectedId)??null;if(kind==='language'){language=value;t=translator(language);}else theme=value;
     applyTheme();
     const wasSettings=modal.open&&modal.dataset.kind==='settings';
     if(state.authenticated){closeModal(false);renderShell();if(wasSettings)settings();}else renderLogin();
   }
   function commandPalette() {
     if(!state.authenticated)return;
-    state.modalVersion++;state.opener=document.activeElement;state.modalContext=null;state.popoverAnchor=null;state.commandIndex=0;modal.dataset.kind='command';modal.className='modal command-modal';
-    modal.innerHTML=`<div class="modal-shell"><div class="command-search">${icon('search')}<input id="command-search" aria-label="${label('commandTitle')}" placeholder="${label('searchPlaceholder')}" autocomplete="off"><kbd>Esc</kbd></div><div id="command-list" class="command-list"></div><div class="command-footer"><span>${label('commandHint')}</span><span>${label('searchHint')}</span></div></div>`;
+    if(modal.open)closeModal();
+    state.modalVersion++;state.opener=document.activeElement;state.modalContext={id:state.selectedId,auth:state.authEpoch,selection:state.selectionEpoch};state.popoverAnchor=null;state.commandIndex=0;modal.dataset.kind='command';modal.className='modal command-modal';
+    modal.innerHTML=`<div class="modal-shell"><div class="command-search">${icon('search')}<input id="command-search" role="combobox" aria-expanded="true" aria-controls="command-list" aria-autocomplete="list" aria-label="${label('commandTitle')}" placeholder="${label('commandPlaceholder')}" autocomplete="off"><kbd>Esc</kbd></div><div id="command-list" class="command-list" role="listbox" aria-label="${label('commandTitle')}"></div><div class="command-footer"><span>${label('commandHint')}</span><span>${label('searchHint')}</span></div></div>`;
     modal.setAttribute('aria-label',t('commandTitle'));modal.removeAttribute('aria-labelledby');if(!modal.open)modal.showModal();
     const input=$('#command-search');
-    const update=()=>{const needle=input.value.toLocaleLowerCase().trim();state.commandMatches=state.entries.filter(item=>!needle||[sessionTitle(item,''),item.config.id,item.config.connection,item.config.workspace,item.config.worker].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle));state.commandIndex=0;renderCommandResults();};
+    const update=()=>{
+      const needle=input.value.toLocaleLowerCase().trim();
+      const actions=quickCommands().filter(item=>item.id!=='command'&&(!needle||[t(item.label),t(item.description),item.id].join(' ').toLocaleLowerCase().includes(needle))).map(item=>({kind:'action',...item}));
+      const sessions=state.entries.filter(item=>!needle||[sessionTitle(item,''),item.config.id,item.config.connection,item.config.workspace,item.config.worker].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle)).map(item=>({kind:'session',entry:item}));
+      state.commandMatches=[...actions,...sessions];state.commandIndex=0;renderCommandResults();
+    };
     input.addEventListener('input',update);
     input.addEventListener('keydown',event=>{
       if(event.isComposing)return;
       if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();state.commandIndex=Math.min(Math.max(state.commandIndex+(event.key==='ArrowDown'?1:-1),0),Math.max(0,state.commandMatches.length-1));renderCommandResults();$('#command-list .active')?.scrollIntoView({block:'nearest'});}
-      if(event.key==='Enter'){event.preventDefault();const found=state.commandMatches[state.commandIndex];if(found)selectSession(found.config.id);}
+      if(event.key==='Enter'){event.preventDefault();const found=state.commandMatches[state.commandIndex];if(found?.kind==='session')selectSession(found.entry.config.id);else if(found)runQuickCommand(found.id);}
     });
     update();input.focus();
   }
   function renderCommandResults() {
-    setHtml($('#command-list'),state.commandMatches.length?state.commandMatches.map((item,index)=>`<button type="button" class="command-item ${index===state.commandIndex?'active':''}" data-action="select-session" data-session="${h(item.config.id)}">${icon('chat')}<div><strong>${h(sessionTitle(item,t('newSession')))}</strong><small>${h(item.config.connection)} · ${h(t(item.config.profile))}${item.metadata?.archived?' · '+label('archived'):''}</small></div>${pill(item.view.state)}</button>`).join(''):`<div class="empty-panel">${label('noMatchingSessions')}</div>`);
+    setHtml($('#command-list'),state.commandMatches.length?state.commandMatches.map((match,index)=>{
+      const active=index===state.commandIndex,common=`id="command-option-${index}" role="option" aria-selected="${active}" tabindex="-1" class="command-item ${active?'active':''}"`;
+      if(match.kind==='action')return `<button type="button" ${common} data-action="quick-command" data-command="${match.id}">${icon(match.icon)}<div><strong>${label(match.label)}</strong><small>${label(match.description)}</small></div></button>`;
+      const item=match.entry;return `<button type="button" ${common} data-action="select-session" data-session="${h(item.config.id)}">${icon('chat')}<div><strong>${h(sessionTitle(item,t('newSession')))}</strong><small>${h(item.config.connection)} · ${h(t(item.config.profile))}${item.metadata?.archived?' · '+label('archived'):''}</small></div>${pill(item.view.state)}</button>`;
+    }).join(''):`<div class="empty-panel">${label('noMatchingCommands')}</div>`);
+    const input=$('#command-search');if(state.commandMatches.length)input?.setAttribute('aria-activedescendant','command-option-'+state.commandIndex);else input?.removeAttribute('aria-activedescendant');
+  }
+  function quickCommands() {
+    const selected=Boolean(state.selectedId);
+    return [
+      {id:'new-draft',label:'newTask',description:'newSessionHint',icon:'plus',enabled:Boolean(state.catalog)},
+      {id:'find-conversation',label:'findConversation',description:'findActionHelp',icon:'search',enabled:selected},
+      {id:'restore-prompt',label:'restorePrompt',description:'restorePromptHelp',icon:'edit',enabled:selected&&!state.historyHasMore&&!state.eventError&&!$('#prompt')?.disabled&&!$('#prompt')?.value&&state.cards.some(card=>card.kind==='user')},
+      {id:'show-activity',label:'activity',description:'activityActionHelp',icon:'activity',enabled:selected},
+      {id:'show-results',label:'results',description:'resultsActionHelp',icon:'box',enabled:selected},
+      {id:'show-changes',label:'changes',description:'changesActionHelp',icon:'diff',enabled:selected},
+      {id:'command',label:'commandTitle',description:'commandActionHelp',icon:'search',enabled:true},
+      {id:'settings',label:'settings',description:'settingsActionHelp',icon:'settings',enabled:true}
+    ].filter(item=>item.enabled);
+  }
+  function composerActions() {
+    saveDraft();
+    showModal('composer-actions',t('composerActions'),`<div class="quick-actions">${quickCommands().map(item=>`<button type="button" class="quick-action" data-action="quick-command" data-command="${item.id}">${icon(item.icon)}<span><strong>${label(item.label)}</strong><small>${label(item.description)}</small></span></button>`).join('')}</div>`,{context:{id:state.selectedId,auth:state.authEpoch,selection:state.selectionEpoch},anchor:'#composer-actions',focus:'.quick-action'});
+    modal.classList.add('action-modal');positionContextPopover();
+    modal.querySelector('.quick-actions').addEventListener('keydown',event=>{
+      if(event.isComposing||!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+      const buttons=[...modal.querySelectorAll('.quick-action')],index=buttons.indexOf(document.activeElement);event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
+      buttons[next]?.focus();
+    });
+  }
+  function runQuickCommand(id) {
+    const context=state.modalContext;
+    if(!modal.open||!['command','composer-actions'].includes(modal.dataset.kind)||!context||context.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch)return;
+    if(!quickCommands().some(item=>item.id===id))return;
+    closeModal();
+    const actions={'new-draft':newDraft,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings};
+    actions[id]?.();
   }
   async function sessionOptions() {
   if(!state.selectedId)return;
@@ -1046,7 +1258,7 @@ function exAgentApp() {
     try{await navigator.clipboard.writeText(text);notify(t('copied'));}catch{notify(t('copyFailed'));}
   }
   function textPreview(kind,title,text,help) {
-    showModal(kind,t(title),`<p class="small muted readable">${h(help)}</p><div class="field"><label for="text-preview">${label(kind==='external-link'?'linkAddress':'markdownPreview')}</label><textarea id="text-preview" data-testid="text-preview" class="text-preview" rows="${kind==='external-link'?3:10}" readonly spellcheck="false">${h(text)}</textarea></div>`,{footer:button('select-preview','selectAll')+button('copy-preview','copy',{icon:'copy'})+button('close-modal','close'),focus:'#text-preview'});
+    showModal(kind,t(title),`<p class="small muted readable">${h(help)}</p><div class="field"><label for="text-preview">${label(kind==='external-link'?'linkAddress':kind==='tool-output'?'returnedText':'markdownPreview')}</label><textarea id="text-preview" data-testid="text-preview" class="text-preview" rows="${kind==='external-link'?3:10}" readonly spellcheck="false">${h(text)}</textarea></div>`,{footer:button('select-preview','selectAll')+button('copy-preview','copy',{icon:'copy'})+button('close-modal','close'),focus:'#text-preview',context:{previewText:text}});
   }
   function finishExport(detail) {
     if(!pendingExport||detail?.url!==pendingExport.url||!['saved','failed'].includes(detail.status))return;
@@ -1116,6 +1328,8 @@ function exAgentApp() {
       'toggle-environment-group':()=>toggleEnvironmentGroup(target.dataset.groupKey),'environment-menu':environmentMenu,
       'collapse-groups':()=>setGroupsExpanded(false),'expand-groups':()=>setGroupsExpanded(true),
       'composer-picker':()=>showComposerPicker(target.dataset.kind),'choose-composer-option':()=>chooseComposerOption(target.dataset.value),
+      'composer-actions':composerActions,'quick-command':()=>runQuickCommand(target.dataset.command),
+      'find-conversation':openFind,'find-prev':()=>moveFind(-1),'find-next':()=>moveFind(1),'close-find':closeFind,
       'pin-session':()=>togglePin(target.dataset.session),'session-status':()=>openSessionStatus(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
       'settings':settings,'command':commandPalette,'close-modal':()=>closeModal(),
@@ -1129,16 +1343,19 @@ function exAgentApp() {
       'suggestion':()=>{const kind=target.dataset.kind;state.drafts[state.selectedId??'@new']=t(kind+'Prompt');if($('#prompt'))$('#prompt').value=currentDraft();saveDraft();if(!state.selectedId)storeComposerContext(availableContext(kind==='code'?'coding':kind==='office'?'office':'basic',state.composerContext??rememberedContext).config);renderComposer();resizeComposer();$('#prompt')?.focus();},
       'review':reviewAction,'approve':()=>executeAction('approve'),'deny':()=>executeAction('deny'),
       'stop':()=>confirmControl('cancel'),'resume':()=>confirmControl('resume'),'execute-control':()=>executeAction(state.modalContext?.action),
-      'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
+      'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{saveReadingPosition();state.pendingReading=state.readingPositions.get(state.selectedId)??null;state.historyHasMore=true;state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
       'copy-code':()=>clipboard(target.closest('.code-block').querySelector('pre code').textContent),
-      'copy-message':()=>{const card=state.cards[Number(target.dataset.index)];if(card)clipboard(card.text??'');},
+      'copy-message':()=>{const card=cardByKey(target.dataset.cardKey);if(card&&typeof card.text==='string')clipboard(card.text);},
+      'reuse-message':()=>{const card=cardByKey(target.dataset.cardKey);if(card?.kind==='user')addPromptToDraft(card.text);},
+      'copy-tool-part':()=>{const text=toolPartText(cardByKey(target.dataset.cardKey),target.dataset.part);if(text!==undefined)clipboard(text);},
+      'open-tool-part':()=>openToolPart(target.dataset.cardKey,target.dataset.part,target),
       'copy-result':()=>{const answer=currentProjection().report?.final_answer;if(typeof answer==='string'&&answer)clipboard(answer);},
       'copy-change':()=>{const change=projectChanges(currentProjection().tools).find(item=>item.id===target.dataset.changeId);if(change)clipboard(change.text);},
       'collapse-diffs':()=>{for(const record of document.querySelectorAll('#inspector-content .change-record'))record.open=false;},
       'expand-diffs':()=>{for(const record of document.querySelectorAll('#inspector-content .change-record'))record.open=true;},
-      'copy-preview':()=>{const node=$('#text-preview');if(node)clipboard(node.value);},
+      'copy-preview':()=>{const node=$('#text-preview');if(node)clipboard(state.modalContext?.previewText??node.value);},
       'select-preview':()=>{const node=$('#text-preview');if(node){node.focus();node.select();}},
-      'jump-latest':()=>{const box=$('#conversation');box.scrollTop=box.scrollHeight;$('#jump-latest').hidden=true;},
+      'jump-latest':jumpLatest,
       'set-theme':()=>updatePreference('theme',target.dataset.theme),'set-language':()=>updatePreference('language',target.dataset.language),
       'toggle-theme':()=>updatePreference('theme',document.documentElement.dataset.theme==='dark'?'light':'dark'),
       'toggle-language':()=>updatePreference('language',language==='zh'?'en':'zh'),
@@ -1148,8 +1365,11 @@ function exAgentApp() {
     try{const result=handlers[action]?.();if(result?.catch)result.catch(error=>{if(error.code!=='stale_context')notify(failureText(error));});}catch(error){notify(failureText(error));}
   });
   document.addEventListener('keydown',event=>{
+    if(event.isComposing)return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&!event.isComposing&&state.authenticated){event.preventDefault();if(modal.open)closeModal();else commandPalette();}
-    if(event.key==='Escape'&&!modal.open)$('.shell')?.classList.remove('navigation-open');
+    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='f'&&!event.altKey&&state.authenticated&&state.selectedId&&!modal.open){event.preventDefault();openFind();}
+    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='g'&&state.find.open&&!modal.open){event.preventDefault();moveFind(event.shiftKey?-1:1);}
+    if(event.key==='Escape'&&!modal.open){if(state.find.open)closeFind();else $('.shell')?.classList.remove('navigation-open');}
   });
   modal.addEventListener('cancel',event=>{event.preventDefault();closeModal();});
   modal.addEventListener('click',event=>{if(event.target===modal){const box=modal.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closeModal();}});
@@ -1157,7 +1377,7 @@ function exAgentApp() {
     const route=parseRoute(location.hash);
     closeModal(false);
     if(route.session&&route.session!==state.selectedId){selectSession(route.session,false).then(()=>{const latest=parseRoute(location.hash);if(latest.session===state.selectedId){state.tab=latest.view;renderLayout();renderInspector();}});}
-    else if(!route.session&&state.selectedId){saveDraft();state.selectionEpoch++;state.syncEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.historyLimited=false;state.loadError=null;state.createError=null;state.syncing=false;state.tab=route.view;if($('#prompt'))$('#prompt').value=currentDraft();renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();resizeComposer();}
+    else if(!route.session&&state.selectedId){saveDraft();saveReadingPosition();resetReader(null);state.selectionEpoch++;state.syncEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.historyLimited=false;state.loadError=null;state.createError=null;state.syncing=false;state.tab=route.view;if($('#prompt'))$('#prompt').value=currentDraft();renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();resizeComposer();}
     else{state.tab=route.view;renderLayout();renderInspector();}
   }
   window.addEventListener('hashchange',onHistory);window.addEventListener('popstate',onHistory);

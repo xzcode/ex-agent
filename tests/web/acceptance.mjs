@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
   const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
@@ -33,8 +33,19 @@ async function main() {
   const diffPrompt='Preview updates to approved.txt without changing the file.';
   const proposedContent='EX Agent reviewed this proposed update.\nUnicode: 中文内容。\nPreview only; no filesystem write.\n';
   const staleApprovalContent='This write must await its own conversation review.\n';
+  const readingFile='reading-资料.txt',followupFile='reading-followup.txt';
+  const readingNeedle='READING_ANCHOR_TOKEN',foreignNeedle='OTHER_CONVERSATION_ONLY_TOKEN';
+  const readingPrompt='Read '+readingFile+' and explain the '+readingNeedle+' notes.\nKeep the literal text <notes> & 中文 in the conversation.';
+  const streamPrompt='Read '+followupFile+' and continue the review with incremental text.\nPreserve this complete follow-up prompt.';
+  const readingContent=Array.from({length:180},(_,index)=>String(index+1).padStart(3,'0')+' '+readingNeedle+' · 中文 <notes> & "quotes" '+('read-only evidence '+index+' ').repeat(7)).join('\r\n')+'\r\nEND_OF_COMPLETE_TOOL_OUTPUT\r\n';
+  const followupContent='This is a separate real file read after the first review.\n';
+  const readingAnswer=Array.from({length:48},(_,index)=>'Review paragraph '+(index+1)+'. '+readingNeedle+' remains available for checking the earlier evidence. The real file read completed before this model reply; keep this paragraph visible while later events arrive.').join('\n\n');
+  const streamLead='STREAM_STARTED: the subsequent file read has completed.\n\n';
+  const streamParts=['STREAM_DELTA_ONE: an additional paragraph arrived through the real model SSE connection.\n\n','STREAM_DELTA_TWO: another paragraph arrived while the reader was inspecting the previous tool output.\n\n'];
+  const streamEnd='STREAM_FINISHED: the current response is complete.';
   let browser,service,worker,fixture;let serviceLog='',workerLog='';const pageErrors=[];
   let desktop,other,mobile,mobileContext,mainSession,codingSession;
+  let readingSession,readingPeer,readingStream;
   async function poll(read,predicate,message,timeout=45000) {
     const deadline=Date.now()+timeout;let last;
     while(Date.now()<deadline){last=await read();if(predicate(last))return last;await new Promise(resolve=>setTimeout(resolve,100));}
@@ -47,14 +58,25 @@ async function main() {
     try{await body();item.result='passed';item.elapsed_ms=Date.now()-started;await writeReport();console.log('PASS '+name);}
     catch(error){item.result='failed';item.error=cleanError(error);item.elapsed_ms=Date.now()-started;throw error;}
   }
-  function sse(text,tool=null,toolName='file_write') {
+  function sse(text,tool=null,toolName='file_write',textParts=1) {
     const id='fixture-'+randomBytes(6).toString('hex');
-    const delta=tool?{role:'assistant',tool_calls:[{index:0,id:'call-'+id,type:'function',function:{name:toolName,arguments:JSON.stringify(tool)}}]}:{role:'assistant',content:text};
+    const deltas=tool?[{role:'assistant',tool_calls:[{index:0,id:'call-'+id,type:'function',function:{name:toolName,arguments:JSON.stringify(tool)}}]}]:Array.from({length:textParts},(_,index)=>({...(index===0?{role:'assistant'}:{}),content:text.slice(Math.floor(text.length*index/textParts),Math.floor(text.length*(index+1)/textParts))}));
     return [
-      {id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason:null}]},
+      ...deltas.map(delta=>({id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason:null}]})),
       {id,object:'chat.completion.chunk',choices:[{index:0,delta:{},finish_reason:tool?'tool_calls':'stop'}]},
       {id,object:'chat.completion.chunk',choices:[],usage:{prompt_tokens:20,completion_tokens:10,total_tokens:30}}
     ].map(value=>'data: '+JSON.stringify(value)+'\n\n').join('')+'data: [DONE]\n\n';
+  }
+  function controlledReadingResponse(res) {
+    const id='fixture-'+randomBytes(6).toString('hex');let finished=false;
+    const frame=(delta,finish_reason=null)=>'data: '+JSON.stringify({id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}]})+'\n\n';
+    const control={closed:false,parts:0,
+      write(text){assert.equal(finished,false,'The reading fixture already finished');assert.equal(control.closed,false,'The reading model connection closed early');res.write(frame({content:text}));control.parts++;},
+      finish(){if(finished)return;finished=true;if(!control.closed)res.end(frame({},'stop')+'data: '+JSON.stringify({id,object:'chat.completion.chunk',choices:[],usage:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\ndata: [DONE]\n\n');}
+    };
+    res.once('close',()=>{control.closed=true;});
+    res.writeHead(200,{'Content-Type':'text/event-stream','Connection':'close'});
+    res.write(frame({role:'assistant',content:streamLead}));readingStream=control;
   }
   async function unusedPort(){
     const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;
@@ -67,6 +89,18 @@ async function main() {
     const response=method==='POST'?await context.request.post(base+pathName,{data:body,headers}):await context.request.get(base+pathName,{headers});
     let value;try{value=await response.json();}catch{value=null;}
     return {status:response.status(),value};
+  }
+  async function eventHistory(context,id) {
+    const events=[];let cursor=0;
+    for(let page=0;page<30;page++){
+      const response=await api(context,'/api/v1/sessions/'+id+'/events?after='+cursor+'&limit=500');assert.equal(response.status,200);
+      const value=response.value;assert.ok(Array.isArray(value.events));
+      for(const item of value.events){assert.equal(item.session_id,id);assert.equal(item.sequence,++cursor);events.push(item);}
+      assert.equal(value.next_cursor,cursor);
+      if(!value.has_more)return {events,next_cursor:cursor};
+      assert.ok(value.events.length>0,'The actual event page made no forward progress');
+    }
+    throw new Error('The acceptance fixture exceeded its bounded event history');
   }
   function observePosts(page) {
     const requests=[];
@@ -189,7 +223,22 @@ async function main() {
     assert.ok(geometry.scrollWidth<=geometry.width+1,'Page overflows horizontally');
     if(composer)for(const [name,box] of [['prompt',geometry.prompt],['send',geometry.send]]){assert.equal(box.visible,true,name+' is hidden');assert.ok(box.left>=-1&&box.right<=geometry.width+1&&box.top>=0&&box.bottom<=geometry.height+1,name+' is outside viewport');if(geometry.nav)assert.ok(box.bottom<=geometry.nav.top+1,name+' is underneath phone navigation');}
   }
+  const cardFor=(page,key)=>page.locator('#transcript > [data-card-key="'+String(key).replaceAll('\\','\\\\').replaceAll('"','\\"')+'"]');
+  async function renderedTerminal(page,id,text) {
+    await page.waitForFunction(({id,text})=>new URLSearchParams(location.hash.slice(1)).get('session')===id&&document.querySelector('#task-pill .state-completed')&&document.querySelector('[data-testid="send-task"]')&&document.querySelector('#transcript')?.textContent.includes(text),{id,text});
+  }
+  async function assertReachable(page,locator,label) {
+    await locator.scrollIntoViewIfNeeded();
+    const geometry=await locator.evaluate(node=>{
+      const box=node.getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+      return {left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,hit:hit===node||node.contains(hit)};
+    });
+    assert.ok(geometry.width>0&&geometry.height>0&&geometry.left>=-1&&geometry.right<=geometry.viewportWidth+1&&geometry.top>=0&&geometry.bottom<=geometry.viewportHeight+1,label+' is outside the usable viewport');
+    assert.equal(geometry.hit,true,label+' is obscured by another control');
+  }
   try {
+    await fs.writeFile(path.join(workspace,readingFile),readingContent,{mode:0o600});
+    await fs.writeFile(path.join(workspace,followupFile),followupContent,{mode:0o600});
     fixture=createServer(async(req,res)=>{
       if(req.method!=='POST'||req.url!=='/v1/chat/completions'){res.writeHead(404);res.end();return;}
       let data='';for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>1048576){res.writeHead(413);res.end();return;}}
@@ -198,6 +247,11 @@ async function main() {
       let lastUser=-1;for(let i=0;i<messages.length;i++)if(messages[i].role==='user')lastUser=i;
       const text=String(messages[lastUser]?.content??'');
       const finished=messages.slice(lastUser+1).some(message=>message.role==='tool');
+      if(text===readingPrompt||text===streamPrompt){
+        if(text===streamPrompt&&finished){controlledReadingResponse(res);return;}
+        const content=finished?sse(readingAnswer,null,'file_write',600):sse('',{path:text===readingPrompt?readingFile:followupFile,max_bytes:1048576},'file_read');
+        res.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':Buffer.byteLength(content),'Connection':'close'});res.end(content);return;
+      }
       const denial=text.includes('DENY_FIXTURE'),staleApproval=text.includes('STALE_APPROVAL_FIXTURE'),diffPreview=text===diffPrompt;
       const content=diffPreview?(finished?sse('The proposed update is ready for review. No file was changed.'):sse('',{path:'approved.txt',new_content:proposedContent},'file_diff')):finished?sse(denial?'The write was denied.':'Created the exact approved file.'):sse('',{path:denial?'denied.txt':staleApproval?'stale-approval.txt':'approved.txt',content:denial?deniedContent:staleApproval?staleApprovalContent:approvedContent});
       res.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':Buffer.byteLength(content),'Connection':'close'});res.end(content);
@@ -253,7 +307,6 @@ async function main() {
       const foreign=await context.request.post(base+'/api/v1/sessions',{headers:{Origin:'https://foreign.example.invalid','X-EX-Agent-CSRF':auth.csrf_token},data:{id:'foreign-origin',workspace:null,profile:'basic',connection:'mock',worker:null}});assert.equal(foreign.status(),403);
       assert.equal((await context.request.get(base+'/.git/config')).status(),404);
       const html=await context.request.get(base);const csp=html.headers()['content-security-policy'];assert.ok(csp?.includes("default-src 'none'")||csp?.includes("default-src 'self'"));
-      await screenshot(desktop,'ex-agent-desktop-welcome-en-light.png','en','light');
     });
     await run('draft-first-and-context',async()=>{
       const observed=observePosts(desktop);
@@ -778,6 +831,268 @@ async function main() {
         await screenshot(desktop,'ex-agent-desktop-changes-en-light.png','en','light');
       }finally{observed.stop();mobileObserved.stop();}
     });
+    await run('conversation-reading-and-find',async()=>{
+      readingSession=await createConversation(desktop,'fixture','coding');
+      await prompt(desktop,readingSession,readingPrompt);
+      const first=(await poll(()=>api(context,'/api/v1/sessions/'+readingSession),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'The initial reading task did not confirm cleanup')).value;
+      assert.equal(first.report.final_answer,readingAnswer);
+      const initialHistory=await eventHistory(context,readingSession);
+      assert.ok(initialHistory.events.filter(item=>item.event.kind==='model'&&item.event.event?.kind==='text_delta').length>=600,'The reading fixture did not exercise actual event pagination');
+      await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),readingAnswer.slice(-160));
+      readingPeer=await createConversation(desktop);
+      await prompt(desktop,readingPeer,foreignNeedle+' belongs only to this other conversation.');
+      const peerDraft='Keep this independent draft for the other conversation.';
+      await desktop.getByTestId('prompt').fill(peerDraft);
+      await selectConversation(desktop,readingSession);
+      const oldTool=desktop.locator('#transcript > .tool-card').first();
+      await oldTool.locator('summary').click();
+      const toolKey=await oldTool.getAttribute('data-card-key');assert.ok(toolKey);
+      const originalTool=await oldTool.elementHandle(),oldOutput=oldTool.locator('pre[data-tool-part="output"]');
+      const originalOutput=await oldOutput.elementHandle();assert.ok(originalTool&&originalOutput);
+      const observed=observePosts(desktop);
+      try{
+        await desktop.getByTestId('prompt').fill(streamPrompt);await desktop.getByTestId('send-task').click();
+        await poll(()=>readingStream,Boolean,'The real model did not reach the controlled SSE response');
+        await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),streamLead.trim());
+        assert.equal(await originalTool.evaluate(node=>node.isConnected),true,'A later task replaced the earlier tool card');
+        assert.equal(await originalOutput.evaluate(node=>node.isConnected),true,'A later task replaced the earlier tool output');
+        assert.equal(await oldTool.evaluate(node=>node.open),true,'A later task closed the reader’s expanded tool');
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'The admitted streaming task left the draft disabled');
+        const readerDraft='Do not send this reader draft while inspecting earlier output.';
+        await desktop.getByTestId('prompt').fill(readerDraft);
+        const baseline=await oldOutput.evaluate(node=>{
+          const box=document.querySelector('#conversation');
+          box.scrollTop+=node.getBoundingClientRect().top-box.getBoundingClientRect().top-28;
+          node.focus({preventScroll:true});
+          const text=node.firstChild;if(text?.nodeType!==Node.TEXT_NODE||text.length<200)throw new Error('Missing selectable original tool text');
+          const selection=getSelection(),range=document.createRange();range.setStart(text,120);range.setEnd(text,190);selection.removeAllRanges();selection.addRange(range);
+          node.scrollTop=Math.min(160,node.scrollHeight-node.clientHeight);
+          return {outerTop:box.scrollTop,innerTop:node.scrollTop,selection:selection.toString(),scrollable:node.scrollHeight>node.clientHeight};
+        });
+        assert.equal(baseline.scrollable,true,'The fixture did not exercise internal tool scrolling');assert.ok(baseline.innerTop>0);assert.ok(baseline.selection.length>0);
+        await desktop.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const assertReadingKept=async label=>{
+          assert.equal(await originalTool.evaluate((node,key)=>node.isConnected&&[...document.querySelector('#transcript').children].find(card=>card.dataset.cardKey===key)===node,toolKey),true,label+': old tool DOM identity changed');
+          const actual=await originalOutput.evaluate(node=>({connected:node.isConnected,innerTop:node.scrollTop,outerTop:document.querySelector('#conversation').scrollTop,selection:getSelection().toString(),anchorConnected:Boolean(getSelection().anchorNode?.isConnected)}));
+          assert.equal(actual.connected,true,label+': old output text node was detached');assert.equal(actual.anchorConnected,true);
+          assert.equal(actual.selection,baseline.selection,label+': the reader’s selection was lost');
+          assert.ok(Math.abs(actual.innerTop-baseline.innerTop)<=1,label+': internal tool scroll position changed');
+          assert.ok(Math.abs(actual.outerTop-baseline.outerTop)<=2,label+': conversation jumped away from earlier output');
+          assert.equal(await desktop.getByTestId('prompt').inputValue(),readerDraft,label+': background output changed the draft');
+        };
+        for(const part of streamParts){
+          readingStream.write(part);
+          await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),part.trim());
+          await assertReadingKept(part.split(':')[0]);
+        }
+        const live=(await eventHistory(context,readingSession)).events;
+        for(const part of streamParts)assert.ok(live.some(item=>item.event.kind==='model'&&item.event.event?.kind==='text_delta'&&item.event.event.text.includes(part.trim())),'The streamed text was not present in real Runtime events');
+        await desktop.locator('#jump-latest').waitFor({state:'visible'});
+        const jump=await desktop.locator('#jump-latest').evaluate(node=>{const r=node.getBoundingClientRect(),composer=document.querySelector('.composer-zone').getBoundingClientRect();return {left:r.left,right:r.right,bottom:r.bottom,composerTop:composer.top,width:innerWidth};});
+        assert.ok(jump.left>=0&&jump.right<=jump.width&&jump.bottom<=jump.composerTop+1,'Return-to-latest overlaps the composer');
+        readingStream.write(streamEnd);readingStream.finish();
+        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+readingSession),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed&&result.value.run_id!==first.run_id,'The controlled real task did not complete')).value;
+        assert.equal(completed.report.final_answer,streamLead+streamParts.join('')+streamEnd);
+        await renderedTerminal(desktop,readingSession,streamEnd);await assertReadingKept('Final model response');
+
+        // Save an observable reading anchor, then exercise a real A → B → A
+        // navigation. The test does not read the app’s private reader state.
+        const anchor=desktop.locator('#transcript > .message.assistant').first(),anchorKey=await anchor.getAttribute('data-card-key');assert.ok(anchorKey);
+        const savedAnchor=await anchor.evaluate(node=>{
+          getSelection().removeAllRanges();const box=document.querySelector('#conversation');
+          const depth=Math.max(0,node.getBoundingClientRect().height-box.clientHeight/2);
+          box.scrollTop+=node.getBoundingClientRect().top-box.getBoundingClientRect().top+depth;
+          const rect=node.getBoundingClientRect();
+          return {offset:rect.top-box.getBoundingClientRect().top,scrollTop:box.scrollTop,scrollHeight:box.scrollHeight,clientHeight:box.clientHeight,cardHeight:rect.height,cardWidth:rect.width,conversationWidth:box.clientWidth,transform:getComputedStyle(node).transform,openTools:[...document.querySelectorAll('#transcript > details[open]')].map(tool=>({key:tool.dataset.cardKey,height:tool.getBoundingClientRect().height})),animations:node.getAnimations().map(animation=>({name:animation.animationName??null,state:animation.playState,time:animation.currentTime,end:animation.effect?.getComputedTiming().endTime})),focused:document.activeElement?.tagName};
+        });
+        const savedOffset=savedAnchor.offset;
+        assert.ok(savedOffset<-1200,'The return-navigation anchor was not deep inside the paginated response');
+        await desktop.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const readAnchor=node=>{
+          const box=document.querySelector('#conversation'),rect=node.getBoundingClientRect(),active=document.getAnimations().filter(animation=>animation.playState!=='finished');
+          return {offset:rect.top-box.getBoundingClientRect().top,scrollTop:box.scrollTop,scrollHeight:box.scrollHeight,clientHeight:box.clientHeight,cardHeight:rect.height,cardWidth:rect.width,conversationWidth:box.clientWidth,transform:getComputedStyle(node).transform,openTools:[...document.querySelectorAll('#transcript > details[open]')].map(tool=>({key:tool.dataset.cardKey,height:tool.getBoundingClientRect().height})),animations:node.getAnimations().map(animation=>({name:animation.animationName??null,state:animation.playState,time:animation.currentTime,end:animation.effect?.getComputedTiming().endTime})),activeAnimations:{count:active.length,first:active.slice(0,6).map(animation=>({name:animation.animationName??null,state:animation.playState,time:animation.currentTime,end:animation.effect?.getComputedTiming().endTime}))},focused:document.activeElement?.tagName};
+        };
+        const anchorDiagnostic={key:anchorKey,saved:savedAnchor,settled:await anchor.evaluate(readAnchor),first_returned:null,last_returned:null};
+        report.cases.find(item=>item.name==='conversation-reading-and-find').reading_anchor=anchorDiagnostic;
+        await selectConversation(desktop,readingPeer);assert.equal(await desktop.getByTestId('prompt').inputValue(),peerDraft);
+        await selectConversation(desktop,readingSession);await cardFor(desktop,anchorKey).waitFor({state:'visible'});
+        await poll(async()=>{
+          const returned=await cardFor(desktop,anchorKey).evaluate(readAnchor);
+          anchorDiagnostic.first_returned??=returned;anchorDiagnostic.last_returned=returned;
+          return {offset:returned.offset,expected:savedOffset,difference:returned.offset-savedOffset,savedHeight:savedAnchor.cardHeight,savedScrollTop:savedAnchor.scrollTop,settledOffset:anchorDiagnostic.settled.offset,...returned};
+        },value=>Math.abs(value.offset-savedOffset)<=3,'Returning to a conversation lost its reading anchor');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),readerDraft,'Returning to a conversation lost its unsent draft');
+
+        await desktop.keyboard.press('Control+f');
+        const search=desktop.getByTestId('conversation-find-input');await search.waitFor({state:'visible'});await search.fill(readingNeedle);
+        await poll(()=>desktop.locator('#transcript > .search-hit').count(),count=>count>=2,'Find did not match the loaded message/tool records');
+        assert.equal(await desktop.locator('#transcript > .search-current').count(),1);
+        const firstMatch=await desktop.locator('#transcript > .search-current').getAttribute('data-card-key');
+        await search.press('Enter');assert.notEqual(await desktop.locator('#transcript > .search-current').getAttribute('data-card-key'),firstMatch);
+        await search.press('Shift+Enter');assert.equal(await desktop.locator('#transcript > .search-current').getAttribute('data-card-key'),firstMatch);
+        await search.fill(foreignNeedle);assert.equal(await desktop.locator('#transcript > .search-hit').count(),0,'Find included another conversation’s messages');
+        assert.equal(await desktop.locator('#conversation-find [data-action="find-next"]').isDisabled(),true);
+        await search.fill(readingNeedle);await screenshot(desktop,'ex-agent-desktop-reading-find-en-light.png','en','light');
+        await search.press('Escape');await desktop.locator('#conversation-find').waitFor({state:'hidden'});
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),readerDraft);
+        assert.equal(observed.requests.length,1,'Reading, find or navigation sent another task/mutation');
+        assert.equal(observed.requests[0].path,'/api/v1/sessions/'+readingSession+'/runs');assert.equal(observed.requests[0].body.prompt,streamPrompt);
+      }finally{readingStream?.finish();observed.stop();await originalOutput.dispose();await originalTool.dispose();}
+    });
+    await run('tool-output-and-prompt-reuse',async()=>{
+      await selectConversation(desktop,readingSession);
+      await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),streamEnd);
+      const before=await eventHistory(context,readingSession);
+      const returned=before.events.filter(item=>item.event.kind==='tool_finished'&&item.event.result?.name==='file_read'&&item.event.result.output?.path===readingFile);
+      assert.equal(returned.length,1);const envelope=returned[0],result=envelope.event.result;assert.equal(result.is_error,false);
+      assert.equal(result.output.content,readingContent);assert.equal(result.output.bytes,Buffer.byteLength(readingContent));
+      assert.equal(result.output.sha256,createHash('sha256').update(readingContent).digest('hex'));
+      const calls=before.events.filter(item=>item.run_id===envelope.run_id&&item.event.kind==='model_turn_received').flatMap(item=>item.event.turn?.calls??[]);
+      const call=calls.find(item=>item.id===result.call_id);assert.ok(call,'The executed tool result lacks its actual model call');
+      const exact={arguments:typeof call.arguments==='string'?call.arguments:JSON.stringify(call.arguments,null,2),output:JSON.stringify(result.output,null,2)};
+      const tool=desktop.locator('#transcript > .tool-card[data-tool-id="'+envelope.run_id+':'+result.call_id+'"]');
+      if(!(await tool.evaluate(node=>node.open)))await tool.locator('summary').click();
+      await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+      const observed=observePosts(desktop);
+      try{
+        for(const part of ['arguments','output']){
+          assert.equal(await tool.locator('pre[data-tool-part="'+part+'"]').textContent(),exact[part],'Tool '+part+' differs from the service record');
+          await tool.locator('[data-action="copy-tool-part"][data-part="'+part+'"]').click();
+          await poll(()=>desktop.evaluate(()=>navigator.clipboard.readText()),text=>text===exact[part],'Tool copy did not preserve the complete '+part);
+          await tool.locator('[data-action="open-tool-part"][data-part="'+part+'"]').click();
+          const preview=desktop.getByTestId('text-preview');await preview.waitFor({state:'visible'});
+          assert.equal(await preview.inputValue(),exact[part]);assert.equal(await preview.evaluate(node=>node.readOnly),true);
+          await desktop.locator('[data-action="select-preview"]').click();assert.equal(await preview.evaluate(node=>node.selectionEnd-node.selectionStart),exact[part].length);
+          if(part==='output'){
+            assert.ok((await preview.inputValue()).includes('END_OF_COMPLETE_TOOL_OUTPUT'));
+            await desktop.locator('[data-action="copy-preview"]').click();
+            await poll(()=>desktop.evaluate(()=>navigator.clipboard.readText()),text=>text===exact.output,'Full-text preview copy differs from the real tool output');
+            await screenshot(desktop,'ex-agent-desktop-tool-full-text-en-light.png','en','light');
+          }
+          await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
+        }
+        const draft='Existing draft stays intact.';
+        await desktop.getByTestId('prompt').fill(draft);
+        const firstUser=desktop.locator('#transcript > .message.user').filter({hasText:readingPrompt});
+        assert.equal(await firstUser.count(),1);await firstUser.locator('[data-action="reuse-message"]').click();
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),draft+'\n\n'+readingPrompt,'Reusing a user message did not append its complete text once');
+        await desktop.getByTestId('prompt').press('ArrowUp');assert.equal(await desktop.getByTestId('prompt').inputValue(),draft+'\n\n'+readingPrompt,'ArrowUp replaced an existing draft');
+        await desktop.getByTestId('prompt').fill('');
+        await desktop.getByTestId('prompt').evaluate(node=>node.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,isComposing:true})));
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'','The composition guard recalled a prompt');
+        await desktop.getByTestId('prompt').press('ArrowUp');
+        const latestUser=before.events.filter(item=>item.event.kind==='user_message').at(-1).event.text;
+        assert.equal(latestUser,streamPrompt);assert.equal(await desktop.getByTestId('prompt').inputValue(),latestUser,'Empty-input recall did not use this conversation’s latest user message');
+        assert.equal(observed.requests.length,0,'Copy, preview, append or recall submitted a task/mutation');
+        assert.equal((await eventHistory(context,readingSession)).next_cursor,before.next_cursor,'Reading tool text executed another tool');
+        assert.equal(await fs.readFile(path.join(workspace,readingFile),'utf8'),readingContent,'A read/preview action changed the fixture file');
+      }finally{observed.stop();}
+    });
+    await run('composer-action-navigation',async()=>{
+      await selectConversation(desktop,readingSession);
+      await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),streamEnd);
+      const readerEvents=await eventHistory(context,readingSession);
+      const readerResult=readerEvents.events.find(item=>item.event.kind==='tool_finished'&&item.event.result?.output?.path===readingFile);
+      assert.ok(readerResult);const exactOutput=JSON.stringify(readerResult.event.result.output,null,2);
+      const observed=observePosts(desktop),phoneObserved=observePosts(mobile);
+      const quick=(page,command)=>page.locator('#modal [data-action="quick-command"][data-command="'+command+'"]');
+      const openQuick=async(page,command)=>{await page.getByTestId('composer-actions').click();const option=quick(page,command);await option.waitFor({state:'visible'});await assertReachable(page,option,'Composer action '+command);return option;};
+      const actionDraft='Keep this draft while choosing where to read next.';
+      try{
+        await desktop.getByTestId('prompt').fill(actionDraft);
+        for(const tab of ['results','activity','changes']){
+          await (await openQuick(desktop,'show-'+tab)).click();
+          await desktop.locator('#modal').waitFor({state:'hidden'});
+          await desktop.locator('#inspector').waitFor({state:'visible'});
+          assert.equal(await desktop.locator('[data-action="inspector-tab"][data-tab="'+tab+'"]').getAttribute('aria-pressed'),'true');
+          assert.equal(await desktop.getByTestId('prompt').inputValue(),actionDraft,'Opening '+tab+' changed the composer draft');
+        }
+        await (await openQuick(desktop,'find-conversation')).click();
+        await desktop.getByTestId('conversation-find-input').waitFor({state:'visible'});
+        await desktop.getByTestId('conversation-find-input').fill(readingNeedle);
+        await desktop.getByTestId('conversation-find-input').press('Escape');
+        await desktop.getByTestId('prompt').press('Control+k');
+        await desktop.locator('#command-search').fill('find-conversation');
+        assert.equal(await desktop.locator('#command-list [data-action="quick-command"][data-command="find-conversation"]').count(),1);
+        assert.equal(await desktop.locator('#command-list [data-action="select-session"]').count(),0);
+        await desktop.locator('#command-search').press('Enter');
+        await desktop.getByTestId('conversation-find-input').waitFor({state:'visible'});
+        await desktop.getByTestId('conversation-find-input').press('Escape');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),actionDraft);
+        await desktop.getByTestId('prompt').press('Control+k');
+        await desktop.locator('#command-search').fill(readingPeer);
+        assert.equal(await desktop.locator('#command-list [data-action="quick-command"]').count(),0);
+        await desktop.locator('#command-search').press('Enter');
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,readingPeer);
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'Command navigation left the selected composer disabled');
+        await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),foreignNeedle);
+        await desktop.getByTestId('prompt').fill('');await desktop.getByTestId('prompt').press('ArrowUp');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),foreignNeedle+' belongs only to this other conversation.','Prompt recall leaked across conversation identity');
+        await desktop.getByTestId('prompt').press('Control+k');await desktop.locator('#command-search').fill(readingSession);await desktop.locator('#command-search').press('Enter');
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,readingSession);
+        await poll(()=>desktop.getByTestId('prompt').inputValue(),value=>value===actionDraft,'Action navigation lost the original conversation draft');
+
+        await selectConversation(mobile,readingSession);await mobile.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),streamEnd);await preferences(mobile,'en','dark');
+        const phoneDraft='Phone draft survives find, full text and task actions.';
+        for(const viewport of [{width:320,height:568},{width:390,height:448}]){
+          await mobile.setViewportSize(viewport);await mobile.getByTestId('prompt').fill(phoneDraft);
+          await assertLayout(mobile,{composer:true});
+          await (await openQuick(mobile,'find-conversation')).click();
+          const find=mobile.getByTestId('conversation-find-input');await find.fill(readingNeedle);await assertReachable(mobile,find,'Phone conversation search');
+          const before=await mobile.locator('#transcript > .search-current').getAttribute('data-card-key');
+          for(const action of ['find-prev','find-next','close-find'])await assertReachable(mobile,mobile.locator('#conversation-find [data-action="'+action+'"]'),'Phone '+action);
+          await mobile.locator('#conversation-find [data-action="find-next"]').click();assert.notEqual(await mobile.locator('#transcript > .search-current').getAttribute('data-card-key'),before);
+          await mobile.locator('#conversation-find [data-action="close-find"]').click();
+          const tool=mobile.locator('#transcript > .tool-card[data-tool-id="'+readerResult.run_id+':'+readerResult.event.result.call_id+'"]');
+          if(!(await tool.evaluate(node=>node.open)))await tool.locator('summary').click();
+          const openOutput=tool.locator('[data-action="open-tool-part"][data-part="output"]');await assertReachable(mobile,openOutput,'Phone full tool output');await openOutput.click();
+          const preview=mobile.getByTestId('text-preview');assert.equal(await preview.inputValue(),exactOutput);assert.equal(await preview.evaluate(node=>node.readOnly),true);
+          await assertReachable(mobile,preview,'Phone full-text reader');
+          await assertReachable(mobile,mobile.locator('#modal [data-action="copy-preview"]'),'Phone copy full text');
+          const close=mobile.locator('#modal .modal-header [data-action="close-modal"]');await assertReachable(mobile,close,'Phone close full text');await close.click();
+          assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);
+          await assertLayout(mobile,{composer:true});
+          await mobile.getByTestId('composer-actions').click();
+          for(const command of ['find-conversation','show-results','show-activity','show-changes','command'])await assertReachable(mobile,quick(mobile,command),'Phone action '+command);
+          if(viewport.height===448){
+            await quick(mobile,'new-draft').scrollIntoViewIfNeeded();
+            await screenshot(mobile,'ex-agent-mobile-short-actions-en-dark.png','en','dark');
+          }
+          await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
+          assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft,'Cancelling task actions lost the phone draft');
+        }
+        for(const tab of ['results','activity','changes']){
+          await (await openQuick(mobile,'show-'+tab)).click();
+          await mobile.locator('#inspector').waitFor({state:'visible'});
+          assert.equal(await mobile.locator('[data-action="inspector-tab"][data-tab="'+tab+'"]').getAttribute('aria-pressed'),'true');
+          const navigation=tab==='changes'?'results':tab;
+          assert.ok((await mobile.getByTestId('mobile-'+navigation).getAttribute('class')??'').split(/\s+/).includes('active'));
+          await mobile.getByTestId('mobile-conversation').click();assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);
+        }
+        assert.equal(observed.requests.length,0,'Opening or searching actions submitted a task/mutation');assert.equal(phoneObserved.requests.length,0);
+        assert.equal((await eventHistory(context,readingSession)).next_cursor,readerEvents.next_cursor,'A navigation action executed another tool');
+
+        // The local actions menu must leave literal Runtime prompts intact.
+        // Send /chain once through the real home create-and-run path.
+        await (await openQuick(desktop,'new-draft')).click();
+        await desktop.waitForFunction(()=>!new URLSearchParams(location.hash.slice(1)).get('session'));
+        await desktop.getByTestId('prompt').fill('/chain');
+        await pickContext(desktop,'model-control','mock','mock');await pickContext(desktop,'composer-profile','basic');await pickContext(desktop,'composer-environment','none');
+        await desktop.getByTestId('composer-actions').click();await desktop.keyboard.press('Escape');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain');assert.equal(observed.requests.length,0,'A literal slash prompt was executed by the actions menu');
+        await desktop.getByTestId('send-task').click();const id=await createdSession(desktop,null);
+        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+id),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed,'The literal /chain prompt did not finish')).value;
+        await renderedTerminal(desktop,id,'600');assert.ok(completed.report.final_answer.includes('600'));
+        const created=observed.requests.filter(request=>request.path==='/api/v1/sessions'),runs=observed.requests.filter(request=>request.path.endsWith('/runs'));
+        assert.equal(created.length,1);assert.equal(runs.length,1);assert.equal(observed.requests.length,2);
+        assert.equal(runs[0].path,'/api/v1/sessions/'+id+'/runs');assert.equal(runs[0].body.prompt,'/chain');assert.equal(completed.request_id,runs[0].body.request_id);
+        const history=(await api(context,'/api/v1/sessions/'+id+'/events?after=0&limit=500')).value.events;
+        assert.deepEqual(history.filter(item=>item.event.kind==='user_message').map(item=>item.event.text),['/chain']);
+        assert.deepEqual(history.filter(item=>item.event.kind==='tool_finished').map(item=>item.event.result.name),['add','multiply']);
+        assert.equal(phoneObserved.requests.length,0);
+        await mobile.setViewportSize({width:390,height:844});await preferences(mobile,'zh','light');
+      }finally{observed.stop();phoneObserved.stop();}
+    });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');
       await desktop.getByTestId('toggle-navigation').click();
@@ -812,14 +1127,13 @@ async function main() {
       await selectConversation(mobile,mainSession);
       await mobile.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('/recover'));
       await assertLayout(mobile,{composer:true});
-      await screenshot(mobile,'ex-agent-mobile-conversation-zh-light.png','zh','light');
       await mobile.getByTestId('mobile-sessions').click();
       await screenshot(mobile,'ex-agent-mobile-conversations-zh-light.png','zh','light');
       await selectConversation(mobile,mainSession);
       await mobile.getByTestId('mobile-activity').click();await mobile.locator('.activity-item').first().waitFor({state:'visible'});
       await mobile.getByTestId('mobile-results').click();await mobile.locator('#inspector-content').waitFor({state:'visible'});
       await mobile.getByTestId('mobile-conversation').click();
-      await preferences(mobile,'en','dark');await screenshot(mobile,'ex-agent-mobile-conversation-en-dark.png','en','dark');
+      await preferences(mobile,'en','dark');
       // Publish capabilities after the app has rendered, as Android may do.
       // This tests the UI contract; actual injection remains a native-job check.
       await mobile.evaluate(()=>Object.defineProperty(window,'__EX_AGENT_NATIVE_CAPABILITIES__',{value:Object.freeze({version:1,platform:'android',conversationExport:'preview',externalLinks:'preview'}),writable:false,configurable:false}));
@@ -866,7 +1180,7 @@ async function main() {
       assert.equal((await api(context,'/api/v1/sessions',{method:'POST',body:{id:tail,workspace:null,profile:'basic',connection:'mock',worker:null}})).status,200);
       await desktop.locator('#connection-badge').click();
       await desktop.locator('[data-action="load-more"]').waitFor({state:'visible'});
-      while(await desktop.locator('[data-action="load-more"]').isVisible()) {await desktop.locator('[data-action="load-more"]').click();await poll(()=>desktop.locator('[data-action="load-more"]').count().then(async count=>count?await desktop.locator('[data-action="load-more"]').isDisabled():false),value=>value===false,'Session page did not finish');}
+      while(await desktop.locator('[data-action="load-more"]').isVisible()) {await desktop.locator('[data-action="load-more"]').click();await poll(()=>desktop.evaluate(()=>{const button=document.querySelector('[data-action="load-more"]');return button?button.disabled:false;}),value=>value===false,'Session page did not finish');}
       await desktop.locator('[data-testid="session-item"][data-session="'+tail+'"]').waitFor({state:'visible'});
       const metadata=(await api(other.context(),'/api/v1/sessions/'+tail+'/metadata')).value;
       assert.equal((await api(other.context(),'/api/v1/sessions/'+tail+'/metadata',{method:'POST',body:{title:'Updated on the second device',archived:false,expected_revision:metadata.revision}})).status,200);

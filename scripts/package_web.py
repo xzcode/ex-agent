@@ -19,6 +19,8 @@ REQUIRED_BROWSER_CASES = {
     "mobile-and-keyboard-layout", "pagination-and-stale-modal",
     "draft-first-and-context", "pinned-session-navigation", "current-run-results",
     "environment-group-navigation", "current-run-changes",
+    "conversation-reading-and-find", "tool-output-and-prompt-reuse",
+    "composer-action-navigation",
 }
 
 

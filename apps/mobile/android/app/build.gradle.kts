@@ -41,8 +41,8 @@ android {
         applicationId = "com.exzone.agent.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.0-rc.3"
+        versionCode = 4
+        versionName = "1.1.0-rc.4"
         buildConfigField("String", "BUILD_REVISION", "\"$revision\"")
     }
     buildFeatures { buildConfig = true }
