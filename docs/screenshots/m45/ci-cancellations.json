@@ -1,0 +1,126 @@
+{
+  "schema": "ex-agent-ci-cancellations-summary/v1",
+  "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+  "run_id": 51565562404,
+  "history": [
+    {
+      "file": "attempt1-cancellations.json",
+      "sha256": "a66a00afe4bc1e037a9c00833573c7cb3accb030d2828ea4c1c716a1bdf5b6f6",
+      "run_attempt": 1,
+      "jobs": [
+        {
+          "id": 159371206245,
+          "name": "clients / iOS simulator and device archive",
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T10:27:35Z",
+          "started_at": "2026-12-24T10:27:35Z",
+          "completed_at": "2026-12-24T10:42:36Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371206245",
+          "elapsed_seconds": 901,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        },
+        {
+          "id": 159371206489,
+          "name": "clients / Desktop / x86_64-apple-darwin",
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T10:27:35Z",
+          "started_at": "2026-12-24T10:27:35Z",
+          "completed_at": "2026-12-24T10:42:36Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371206489",
+          "elapsed_seconds": 901,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        },
+        {
+          "id": 159373199886,
+          "name": "package (macos-latest, aarch64-apple-darwin)",
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T10:31:14Z",
+          "started_at": "2026-12-24T10:31:14Z",
+          "completed_at": "2026-12-24T10:46:15Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159373199886",
+          "elapsed_seconds": 901,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        }
+      ]
+    },
+    {
+      "file": "attempt2-cancellations.json",
+      "sha256": "982a1c767d81b3c676b43a1bdd317cbed98be3b1e42fc49560d555cd9b1cb332",
+      "run_attempt": 2,
+      "jobs": [
+        {
+          "id": 159385351536,
+          "name": "clients / iOS simulator and device archive",
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T10:53:28Z",
+          "started_at": "2026-12-24T10:53:28Z",
+          "completed_at": "2026-12-24T11:08:30Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159385351536",
+          "elapsed_seconds": 902,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        },
+        {
+          "id": 159385353174,
+          "name": "package (macos-latest, aarch64-apple-darwin)",
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T10:53:28Z",
+          "started_at": "2026-12-24T10:53:28Z",
+          "completed_at": "2026-12-24T11:08:30Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159385353174",
+          "elapsed_seconds": 902,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        }
+      ]
+    },
+    {
+      "file": "attempt4-cancellations.json",
+      "sha256": "3d98fe6925b2dba12471e7920015e6c21b208203bc79da4442d2f86510d7f6fd",
+      "run_attempt": 4,
+      "jobs": [
+        {
+          "id": 159408134963,
+          "name": "package (macos-latest, aarch64-apple-darwin)",
+          "run_attempt": 4,
+          "status": "completed",
+          "conclusion": "cancelled",
+          "runner_id": 0,
+          "created_at": "2026-12-24T11:35:42Z",
+          "started_at": "2026-12-24T11:35:42Z",
+          "completed_at": "2026-12-24T11:50:43Z",
+          "html_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159408134963",
+          "elapsed_seconds": 901,
+          "steps_executed": 0,
+          "cancellation_reason": null,
+          "cancellation_actor": null
+        }
+      ]
+    }
+  ],
+  "cancellation_reason": null,
+  "cancellation_actor": null
+}

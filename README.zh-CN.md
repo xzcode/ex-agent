@@ -4,9 +4,9 @@
 
 具有独立桌面、Web、Android 和 iOS 客户端的 Agent 应用，底层使用自主实现的 Rust 执行引擎。
 
-**[1.1.0-rc.3：M42–M44 已公开发布](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3)。** 本版把模型／Profile／环境选择放到草稿附近，按真实执行环境组织会话，并展示本轮工具返回的差异记录。发布源码：`bacd975bf169e89132ce263ba4550d85b84d3c7a`；[CI run 50724316023](https://github.com/xzcode/ex-agent/actions/runs/50724316023)，attempt 1；实际发布时间：**2026-12-21 12:09:24（Asia/Kuala_Lumpur）**。13 个 job 全部通过，71 个公开附件已核验。参见[下载入口](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3)、[M42–M44 计划](docs/M42-M44-PLAN.md)及[验收记录](docs/M42-M44-ACCEPTANCE.md)。
+**[1.1.0-rc.4：M45–M47 已公开发布](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4)。** 本版改进长对话阅读位置、当前对话查找、工具原文查看与复制、历史提示复用，以及输入区和命令菜单的快捷操作。发布源码：`2705257443b36020df41c4625f28ab5ceaeb837d`；[CI run 51565562404](https://github.com/xzcode/ex-agent/actions/runs/51565562404)，成功实测证据分别来自 attempt 1 / 2 / 3 / 5；实际发布时间：**2026-12-24 20:06:14（Asia/Kuala_Lumpur）**。13 项必需门禁全部通过，71 个公开附件已核验。参见[下载入口](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4)、[M45–M47 计划](docs/M45-M47-PLAN.md)及[验收记录](docs/M45-M47-ACCEPTANCE.md)。
 
-桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)、[M42–M44 计划](docs/M42-M44-PLAN.md)及[发布说明](docs/RELEASE-NOTES.md)。
+桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)及[发布说明](docs/RELEASE-NOTES.md)。
 
 首次使用请先看[下载、安装与模型／宿主配置](docs/CLIENT-QUICKSTART.md)。控制器压缩包包含该指南；原生安装器用户可查阅在线指南。
 
@@ -25,47 +25,57 @@
 
 桌面首次启动使用明确标注的离线模型，发送 `/chain` 可实际运行工具反馈链并得到 600。真实模型由宿主配置，凭据放在项目之外；界面选择服务允许的连接，不在浏览器保存模型 API Key。
 
-**发布源码的完整矩阵已通过。** [verify job](https://github.com/xzcode/ex-agent/actions/runs/50724316023/job/156523507551) 通过 235 项 Rust、50 项前端测试和全部 13 条真实服务浏览器流程。四桌面、Android、iOS 和五控制器分别完成实际任务及包身份检查。五控制器均由严格字面 `/chain` 得到 600、三次模型响应和两次成功工具，每个平台的恢复 suite 均为 14／14。publisher 已核对标签指向、71 个公开附件的确切集合及远端字节。[M42–M44 验收](docs/M42-M44-ACCEPTANCE.md) 分别记录各 job、artifact、摘要和历史候选结果。
+**发布源码的完整矩阵已通过。** [verify job](https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371205844) 通过 235 项 Rust、59 项前端测试和全部 16 条真实服务浏览器流程。四桌面、Android、iOS 和五控制器分别完成实际任务及包身份检查。五控制器均由严格字面 `/chain` 得到 600、三次模型响应和两次成功工具，每个平台的恢复 suite 均为 14／14。publisher 已核对标签指向、71 个公开附件的确切集合及远端字节。[本批验收](docs/M45-M47-ACCEPTANCE.md) 分别记录本次源码、预验收和历史版本的 job、artifact 与摘要。
 
-历史诊断保留在验收记录：`82ea7f9` 的两次 Windows 恢复夹具均在 durable checkpoint 前失败；`36d62cd` 的 Windows 恢复 14／14 通过，但 CLI smoke 为帮助文本与零工具，其 iOS 中文 OCR 超时且未返回判定，该源码的认证任务与包校验未运行。发布源码已通过补强后的控制器检查和完整 iOS 验收。OCR 保留既有 120 秒可见性期限、四项判定及连续两帧要求；本次通过不说明已查明此前超时的根因。
+苹果平台的多次排队取消均按实际 attempt 保留在验收记录中，没有执行时不计为测试失败或通过。之后仅重试未完成任务及依赖的发布步骤，并改为逐项补跑，源码没有变化；已通过证据保留真正执行时的 job ID 和 attempt。
 
-Linux x64、Windows x64、macOS Intel 与 Apple Silicon、Android、iOS 的原生任务及包身份均已通过，原始任务图已逐张核对。四个桌面都实际保存并独立验证了 179 字节 Markdown 导出。两款手机应用均完成 HTTPS 任务、可见 600、回执、事件游标 32、确认清理及服务 exit 0；iOS 包中 Simulator 程序与 UI 测试实际安装程序的哈希一致。Intel DMG 在同一 job 内创建两次：首次返回 `Resource busy`，第二次使用独立输出路径成功。生产签名、公证、物理设备和商店发行继续单列。 手机原生端到端范围是 HTTPS 登录、创建、发送、结果、回执和清理；确切审批与丢失响应由 Web 流程验证，持久重启恢复由 Runtime 测试验证。
+四个桌面都实际保存并独立验证了 179 字节 Markdown 导出。两款手机应用均完成 HTTPS 任务、可见 600、回执、事件游标 32、确认清理及服务 exit 0；桌面报告验证了游标处理，但未记录具体数值。iOS 包中 Simulator 程序与 UI 测试实际安装程序的哈希一致。手机原生端到端范围是 HTTPS 登录、创建、发送、结果、回执和清理；确切审批与丢失响应由 Web 流程验证，持久重启恢复由 Runtime 测试验证。
 
-[当前真实模型验收](docs/LIVE-ACCEPTANCE.json)仍为 **pending**。确定性浏览器／原生任务实际运行引擎和工具，模型响应来自内置 mock 或本机协议 fixture。Android 交付使用 debug 签名 APK；iOS 提供 Simulator 应用和未签名设备归档，不提供已签名 IPA 或 TestFlight；macOS 包尚未公证。模拟器验收、物理设备验证、生产签名与商店发行分别记录。详见[发布门禁与平台范围](docs/RELEASE.md)。
+[当前真实模型验收](docs/LIVE-ACCEPTANCE.json)仍为 **pending**。确定性浏览器／原生任务实际运行引擎和工具，模型响应来自内置 mock 或本机协议 fixture。Android 交付使用 debug 签名 APK；iOS 提供 Simulator 应用和未签名设备归档，不提供已签名 IPA 或 TestFlight；macOS 包尚未公证。物理设备验证、生产签名与商店发行分别记录。详见[发布门禁与平台范围](docs/RELEASE.md)。
 
-## 开始、查找和查看任务
+## 阅读、查找和复用任务内容
 
-M42–M44 复用既有宿主配置与执行边界，改进三条日常流程。
+M45–M47 参考[计划中列出的官方桌面操作说明](docs/M45-M47-PLAN.md)，改进共用工作台的日常操作。
 
-1. **在草稿旁核对任务配置。** 首页输入框上沿选择环境，底栏左侧选择 Profile，右侧选择模型。模型和环境可搜索，选项对应宿主允许的真实连接与执行位置。发送后先确认会话创建，再在认证、选择和草稿仍匹配时提交一次。顶部“新建会话”保留先创建空会话的独立流程；已有会话的配置入口会新建另一会话并保留未发送草稿，原有模型／Profile／环境绑定保持固定。
-2. **按真实环境找到会话。** 分组使用工作区完整路径、Worker ID 或通用环境；同名目录保持独立，并显示足以区分的父路径。置顶会话只显示一份，搜索、筛选与计数针对已加载列表。可以折叠分组或桌面导航、临时进入专注模式，并用拖动或键盘调整详情面板宽度。这些显示操作不改变执行中的任务或权限。
-3. **查看本轮结果与差异记录。** 结果使用服务提供的当前运行身份。变更按成功工具调用逐条保留：`file_write`／`file_patch` 为已应用，`file_diff` 为拟议比较，`git_diff` 为可能包含其他来源修改的快照。多条记录不累计为仓库净差异。查看或复制不执行工具；每条最多显示前 2000 行，复制取得该次工具实际返回的全文。截断或不完整差异不显示精确行数。
+1. **长对话保持阅读位置。** 新事件复用已有消息和工具节点。上翻查看旧内容时，滚动位置、已选择的文字以及未改变的工具输出保持稳定；本次页面内切换会话再返回，可恢复已加载记录的位置。“返回最新”位于阅读区内，点击后重新跟随对话末尾。
+2. **在当前对话里查找。** 查找已加载的消息、工具名、参数和输出，支持前后跳转。同一记录多次出现相同词仍算一条，界面明确显示已加载范围。该功能不搜索未加载历史或其他会话；现有窗口最多保留 12000 条事件，事件数不等于消息数。
+3. **查看工具原文并复用提示。** 参数与输出分别提供复制和全文入口。字符串保留实际记录的文本，结构化值显示为易读 JSON。只读弹窗支持全选、复制，范围是工具实际返回的全部内容。用户消息可追加到草稿而不覆盖旧文字；历史加载追平后，在空输入框按 ↑ 可恢复最近一条用户提示，恢复后可以编辑，不会自动发送。
+4. **快速找到可用操作。** 输入框加号菜单和命令面板集中提供新任务、查找、执行记录、结果、变更和设置。命令面板同时搜索操作及已加载会话，键盘导航与短屏滚动保留未发送草稿；`/chain`、`/recover` 和其他以斜杠开头的提示继续沿用原有语义。
 
-首页草稿及其配置保存在本浏览器标签页的 session storage；置顶、分组折叠、布局和最近成功配置属于当前浏览器来源，不跨设备同步。桌面实例使用动态本机地址，因此这些来源内偏好可能在重启后重置。新动态提示适用于本次页面访问。历史加载、任务状态和恢复操作见[客户端指南](docs/CLIENTS.md)。
+| 快捷键 | 操作 |
+| --- | --- |
+| Ctrl／⌘ + K | 搜索操作与已加载会话 |
+| Ctrl／⌘ + F | 查找当前对话 |
+| 查找框内 Enter／Shift + Enter | 下一条／上一条匹配记录 |
+| Ctrl／⌘ + G；加 Shift 反向 | 跳转查找匹配 |
+| 空输入框 ↑ | 恢复最近一条已加载用户提示 |
+| Ctrl／⌘ + Enter | 发送草稿；普通 Enter 换行 |
 
-如果发送后的网络确认丢失，界面会保留原请求并查询回执，不会自动重复发送。Profile 表示宿主提供的任务配置，不是审批模式开关；本批不增加 reasoning effort、分支／worktree、附件上传或模型凭据编辑入口。
+任务配置继续放在草稿附近：输入框上沿选择环境，底栏选择 Profile 与模型。会话按真实工作区或 Worker 分组；结果与变更绑定当前运行，工具差异按调用逐条保留，不累计成仓库净差异。查看、查找和复制不会执行工具或改变审批。
+
+阅读锚点只保存在本次页面内存中。首页草稿及配置使用标签页 session storage；置顶、分组折叠、布局和最近配置属于当前浏览器来源，不跨设备同步。桌面实例使用动态本机地址，来源内偏好可能在重启后重置。若提交确认丢失，界面查询原请求回执，不重复发送。历史范围、状态与恢复详见[客户端指南](docs/CLIENTS.md)。
 
 ## 实际界面
 
-本次画廊包含发布源码 `bacd975bf169e89132ce263ba4550d85b84d3c7a`／run `50724316023` 的 **18 张原图：12 张 Web 界面和 6 张原生应用**。全部已逐张目视检查并按原字节归档，保留原始尺寸与系统界面。真实服务和工具使用确定性模型 fixture，`live_provider=not_run`。[截图清单](docs/screenshots/m42/manifest.json)与 [Web 报告](docs/screenshots/m42/web-report.json)记录来源和摘要，artifact 身份见 [M42–M44 验收](docs/M42-M44-ACCEPTANCE.md)。
+本次画廊包含发布源码 `2705257443b36020df41c4625f28ab5ceaeb837d`／run `51565562404` 的 **18 张原图：12 张 Web 界面和 6 张原生应用**。全部已逐张目视检查并按原字节归档，保留原始尺寸与系统界面。真实服务和工具使用确定性模型 fixture，`live_provider=not_run`。[截图清单](docs/screenshots/m45/manifest.json)与 [Web 报告](docs/screenshots/m45/web-report.json)记录来源和摘要，artifact 身份见 [M45–M47 验收](docs/M45-M47-ACCEPTANCE.md)。
 
-![EX Agent 草稿旁的模型选择](docs/screenshots/m42/ex-agent-desktop-inline-picker-en-light.png)
+![EX Agent 长对话阅读与对话内查找](docs/screenshots/m45/ex-agent-desktop-reading-find-en-light.png)
 
-![EX Agent 本轮差异记录](docs/screenshots/m42/ex-agent-desktop-changes-en-light.png)
+![EX Agent 工具原文只读查看](docs/screenshots/m45/ex-agent-desktop-tool-full-text-en-light.png)
 
-![EX Agent 桌面工作台，中文深色主题](docs/screenshots/m42/ex-agent-desktop-conversation-zh-dark.png)
+![EX Agent 桌面工作台，中文深色主题](docs/screenshots/m45/ex-agent-desktop-conversation-zh-dark.png)
 
-[手机对话](docs/screenshots/m42/ex-agent-mobile-conversation-zh-light.png) · [手机确切动作审批](docs/screenshots/m42/ex-agent-mobile-approval-zh-light.png) · [短屏输入区](docs/screenshots/m42/ex-agent-mobile-short-composer-en-dark.png)
+[短屏快捷菜单](docs/screenshots/m45/ex-agent-mobile-short-actions-en-dark.png) · [手机会话导航](docs/screenshots/m45/ex-agent-mobile-conversations-zh-light.png) · [手机确切动作审批](docs/screenshots/m45/ex-agent-mobile-approval-zh-light.png) · [短屏输入区](docs/screenshots/m45/ex-agent-mobile-short-composer-en-dark.png)
 
-原生任务原图：[Linux x64](docs/screenshots/m42/ex-agent-linux-x64-native-workspace.png) · [Windows x64](docs/screenshots/m42/ex-agent-windows-x64-native-workspace.png) · [macOS Intel](docs/screenshots/m42/ex-agent-macos-intel-native-workspace.png) · [macOS Apple Silicon](docs/screenshots/m42/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/m42/ex-agent-android-native-task.png) · [iOS](docs/screenshots/m42/ex-agent-ios-native-task.png)。模拟器原图不表示物理设备或生产签名验收通过。
+原生任务原图：[Linux x64](docs/screenshots/m45/ex-agent-linux-x64-native-workspace.png) · [Windows x64](docs/screenshots/m45/ex-agent-windows-x64-native-workspace.png) · [macOS Intel](docs/screenshots/m45/ex-agent-macos-intel-native-workspace.png) · [macOS Apple Silicon](docs/screenshots/m45/ex-agent-macos-arm64-native-workspace.png) · [Android](docs/screenshots/m45/ex-agent-android-native-task.png) · [iOS](docs/screenshots/m45/ex-agent-ios-native-task.png)。模拟器原图及固定短浏览器视口不表示物理手机或原生软键盘展开验收通过。
 
 ## 共用引擎与历史记录
 
-[1.1.0-rc.2](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2) 已完成 M39–M41，来源为 `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886` 和 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)，[原验收记录](docs/M39-M41-ACCEPTANCE.md)保留为历史。M31–M38 随 [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) 完成交付，其[验收记录](docs/M31-M38-ACCEPTANCE.md)同样保留。两版历史结果均不替代当前 M42–M44 源码的验收。
+[1.1.0-rc.2](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2) 已完成 M39–M41，来源为 `e7f1ee105498ba4d98b4d7fc291a057a0fb8b886` 和 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)，[原验收记录](docs/M39-M41-ACCEPTANCE.md)保留为历史。M31–M38 随 [1.1.0-rc.1](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.1) 完成交付，其[验收记录](docs/M31-M38-ACCEPTANCE.md)同样保留。M42–M44 随 [1.1.0-rc.3](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.3) 发布，其[验收记录](docs/M42-M44-ACCEPTANCE.md)同样保留。历史结果不替代当前 M45–M47 源码的验收。
 
 M11–M30 在包含 20 个 crate 的 Rust 工作区实现。本地与远程 Worker、受限子 Agent 调度、Rust SDK、认证 HTTP API，以及 EX Pilot 的可选公共 API 接入共用同一 Runtime。原 M01–M10 教学项目保持独立。
 
-历史 **1.0.0** 的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 验收记录在原样保留的 [M30 报告](docs/M30-LIVE-ACCEPTANCE.json)，包含 14 次模型请求及独立产物检查。这份证据绑定原被测源码，不能作为 rc.3 的真实模型验收；其他 provider 和模型的验证状态分别记录。
+历史 **1.0.0** 的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 验收记录在原样保留的 [M30 报告](docs/M30-LIVE-ACCEPTANCE.json)，包含 14 次模型请求及独立产物检查。这份证据绑定原被测源码，不能作为 rc.4 的真实模型验收；其他 provider 和模型的验证状态分别记录。
 
 ## 启动引擎
 

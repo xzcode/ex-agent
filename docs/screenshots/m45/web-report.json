@@ -1,0 +1,367 @@
+{
+  "schema": "ex-agent-web-acceptance/v1",
+  "commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+  "dirty": false,
+  "result": "passed",
+  "real_service": true,
+  "live_provider": "not_run",
+  "model_fixture": "Built-in mock and local Chat Completions fixture; no provider credentials",
+  "browser_sandbox": true,
+  "cases": [
+    {
+      "name": "login-and-host-boundaries",
+      "result": "passed",
+      "elapsed_ms": 367
+    },
+    {
+      "name": "draft-first-and-context",
+      "result": "passed",
+      "elapsed_ms": 2070
+    },
+    {
+      "name": "create-run-and-transcript",
+      "result": "passed",
+      "elapsed_ms": 351
+    },
+    {
+      "name": "two-device-session-sync",
+      "result": "passed",
+      "elapsed_ms": 2067
+    },
+    {
+      "name": "metadata-and-archive",
+      "result": "passed",
+      "elapsed_ms": 530
+    },
+    {
+      "name": "exact-action-approval",
+      "result": "passed",
+      "elapsed_ms": 8833
+    },
+    {
+      "name": "lost-response-receipt",
+      "result": "passed",
+      "elapsed_ms": 3279
+    },
+    {
+      "name": "pinned-session-navigation",
+      "result": "passed",
+      "elapsed_ms": 2887
+    },
+    {
+      "name": "environment-group-navigation",
+      "result": "passed",
+      "elapsed_ms": 845
+    },
+    {
+      "name": "current-run-results",
+      "result": "passed",
+      "elapsed_ms": 6271
+    },
+    {
+      "name": "current-run-changes",
+      "result": "passed",
+      "elapsed_ms": 5503
+    },
+    {
+      "name": "conversation-reading-and-find",
+      "result": "passed",
+      "reading_anchor": {
+        "key": "assistant:1:1:2:2",
+        "saved": {
+          "offset": -2708.265625,
+          "scrollTop": 3322,
+          "scrollHeight": 4100,
+          "clientHeight": 713,
+          "cardHeight": 3065,
+          "cardWidth": 766,
+          "conversationWidth": 826,
+          "transform": "none",
+          "openTools": [
+            {
+              "key": "tool:1:call-fixture-5239b063766f",
+              "height": 452.140625
+            }
+          ],
+          "animations": [],
+          "focused": "PRE"
+        },
+        "settled": {
+          "offset": -2708.265625,
+          "scrollTop": 3322,
+          "scrollHeight": 4100,
+          "clientHeight": 713,
+          "cardHeight": 3065,
+          "cardWidth": 766,
+          "conversationWidth": 826,
+          "transform": "none",
+          "openTools": [
+            {
+              "key": "tool:1:call-fixture-5239b063766f",
+              "height": 452.140625
+            }
+          ],
+          "animations": [],
+          "activeAnimations": {
+            "count": 5,
+            "first": [
+              {
+                "name": null,
+                "state": "running",
+                "time": 33.304999999970164,
+                "end": 140
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 33.304999999970164,
+                "end": 140
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 33.304999999970164,
+                "end": 140
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 33.304999999970164,
+                "end": 140
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 33.304999999970164,
+                "end": 140
+              }
+            ]
+          },
+          "focused": "PRE"
+        },
+        "first_returned": {
+          "offset": -1829.40625,
+          "scrollTop": 2029,
+          "scrollHeight": 2742,
+          "clientHeight": 713,
+          "cardHeight": 2494.625,
+          "cardWidth": 766,
+          "conversationWidth": 826,
+          "transform": "none",
+          "openTools": [],
+          "animations": [],
+          "activeAnimations": {
+            "count": 4,
+            "first": [
+              {
+                "name": null,
+                "state": "running",
+                "time": 100.09999999999764,
+                "end": 108.8062386733319
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 100.09999999999764,
+                "end": 108.8062386733319
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 100.09999999999764,
+                "end": 108.8062386733319
+              },
+              {
+                "name": null,
+                "state": "running",
+                "time": 100.09999999999764,
+                "end": 108.8062386733319
+              }
+            ]
+          },
+          "focused": "BODY"
+        },
+        "last_returned": {
+          "offset": -2708.40625,
+          "scrollTop": 2908,
+          "scrollHeight": 3686,
+          "clientHeight": 713,
+          "cardHeight": 3065,
+          "cardWidth": 766,
+          "conversationWidth": 826,
+          "transform": "none",
+          "openTools": [],
+          "animations": [],
+          "activeAnimations": {
+            "count": 0,
+            "first": []
+          },
+          "focused": "BODY"
+        }
+      },
+      "elapsed_ms": 7148
+    },
+    {
+      "name": "tool-output-and-prompt-reuse",
+      "result": "passed",
+      "elapsed_ms": 5694
+    },
+    {
+      "name": "composer-action-navigation",
+      "result": "passed",
+      "elapsed_ms": 6116
+    },
+    {
+      "name": "mobile-and-keyboard-layout",
+      "result": "passed",
+      "elapsed_ms": 1972
+    },
+    {
+      "name": "pagination-and-stale-modal",
+      "result": "passed",
+      "elapsed_ms": 1092
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "screenshots/ex-agent-desktop-inline-picker-en-light.png",
+      "file": "ex-agent-desktop-inline-picker-en-light.png",
+      "sha256": "5e666f4aec527534b2747f09e1559bfcc0781507086d8606a17792e7f693d3f7",
+      "bytes": 85651,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-approval-en-light.png",
+      "file": "ex-agent-desktop-approval-en-light.png",
+      "sha256": "08cb0b7db8d8e517fd3ac2b2e499b61fac372b8758eeccd977ab513c5257d02b",
+      "bytes": 120890,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-approval-zh-light.png",
+      "file": "ex-agent-mobile-approval-zh-light.png",
+      "sha256": "ec26204f9479e2bec70a3981297b70ab402c5da745429a7c275db042ddba13e7",
+      "bytes": 51709,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-pinned-sessions-zh-light.png",
+      "file": "ex-agent-mobile-pinned-sessions-zh-light.png",
+      "sha256": "e69a80666ad2e5e10f495736d85fcc80697e9da33f2ddf7ff00508d87793388a",
+      "bytes": 44460,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-current-run-results-en-light.png",
+      "file": "ex-agent-desktop-current-run-results-en-light.png",
+      "sha256": "6ce22eaba8b1df2295eea7cacb771e493786467b4f53b0babf982b8e62865d1e",
+      "bytes": 129544,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-changes-en-light.png",
+      "file": "ex-agent-desktop-changes-en-light.png",
+      "sha256": "b10b23dc34bf533d3582651cd65435bfb4a6ea28057374482829e9165f8a5d2d",
+      "bytes": 150596,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-reading-find-en-light.png",
+      "file": "ex-agent-desktop-reading-find-en-light.png",
+      "sha256": "4c45f9800bcdc2ba643410cc5c7e2dfb7e43d17fc285b4bf1984d64dde8cb17b",
+      "bytes": 201218,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-tool-full-text-en-light.png",
+      "file": "ex-agent-desktop-tool-full-text-en-light.png",
+      "sha256": "0e34e9fec0b6191df427aed300bc3c9a2ba739117d0e243020995c069bac6b72",
+      "bytes": 282496,
+      "width": 1440,
+      "height": 1000,
+      "language": "en",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-short-actions-en-dark.png",
+      "file": "ex-agent-mobile-short-actions-en-dark.png",
+      "sha256": "86d46bc616a37b11b7c9ee8c245248b853bb10d697eb76858745c56b607d50ce",
+      "bytes": 27770,
+      "width": 390,
+      "height": 448,
+      "language": "en",
+      "theme": "dark",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-desktop-conversation-zh-dark.png",
+      "file": "ex-agent-desktop-conversation-zh-dark.png",
+      "sha256": "a74f5bfc452527950d8e7c94087b77b31d3a37078e766c662bdd42de62290391",
+      "bytes": 133217,
+      "width": 1440,
+      "height": 1000,
+      "language": "zh",
+      "theme": "dark",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-conversations-zh-light.png",
+      "file": "ex-agent-mobile-conversations-zh-light.png",
+      "sha256": "b0ba35f286d58f2254982e6965a0d6a589da47560344d4e11d483e1a1073d918",
+      "bytes": 49333,
+      "width": 390,
+      "height": 844,
+      "language": "zh",
+      "theme": "light",
+      "original": true
+    },
+    {
+      "path": "screenshots/ex-agent-mobile-short-composer-en-dark.png",
+      "file": "ex-agent-mobile-short-composer-en-dark.png",
+      "sha256": "877c4784c58ca1b370cd18fe0dd41ea8cb7fd1d7d3fa81b63b8fc4a6dd405972",
+      "bytes": 30644,
+      "width": 390,
+      "height": 448,
+      "language": "en",
+      "theme": "dark",
+      "original": true
+    }
+  ],
+  "worker_fixture": {
+    "real_process": true,
+    "worker_id": "browser-worker",
+    "environment_id": "local-worker:eedbedcb0f22ef635c277b23d4a18870f0243a4081914dbdbf05e9a141f0b9b5",
+    "process_isolation": true
+  },
+  "version": "1.1.0-rc.4",
+  "completed_at": "2026-12-24T10:31:02.091Z"
+}

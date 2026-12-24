@@ -1,0 +1,424 @@
+{
+  "schema": "ex-agent-interface-previews/v1",
+  "version": "1.1.0-rc.4",
+  "capture_type": "original Web browser desktop/phone viewport captures and six separately verified native applications",
+  "source_state": "Web report records dirty=false; native source and package identities independently verified, without an inferred dirty flag; captures precede documentation-only closure",
+  "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+  "source_run": 51565562404,
+  "attempts_used": [
+    1,
+    2,
+    3,
+    5
+  ],
+  "source_url": "https://github.com/xzcode/ex-agent/commit/2705257443b36020df41c4625f28ab5ceaeb837d",
+  "run_url": "https://github.com/xzcode/ex-agent/actions/runs/51565562404",
+  "live_provider": "not_run",
+  "model": "Built-in mock and local Chat Completions fixture; no provider credentials",
+  "web_report_file": "web-report.json",
+  "web_report_sha256": "53383833e01877216979c690121cd232fe61928cc57f438c232cdd241031f90c",
+  "web_evidence_artifact": {
+    "id": 17760131116,
+    "bytes": 1239201,
+    "sha256": "19e1789d3160e1d28fc8e8c7efef16bbb61783a029b6e2fe1c57c6c63de4bf3c"
+  },
+  "browser_cases": [
+    {
+      "name": "login-and-host-boundaries",
+      "result": "passed",
+      "elapsed_ms": 367
+    },
+    {
+      "name": "draft-first-and-context",
+      "result": "passed",
+      "elapsed_ms": 2070
+    },
+    {
+      "name": "create-run-and-transcript",
+      "result": "passed",
+      "elapsed_ms": 351
+    },
+    {
+      "name": "two-device-session-sync",
+      "result": "passed",
+      "elapsed_ms": 2067
+    },
+    {
+      "name": "metadata-and-archive",
+      "result": "passed",
+      "elapsed_ms": 530
+    },
+    {
+      "name": "exact-action-approval",
+      "result": "passed",
+      "elapsed_ms": 8833
+    },
+    {
+      "name": "lost-response-receipt",
+      "result": "passed",
+      "elapsed_ms": 3279
+    },
+    {
+      "name": "pinned-session-navigation",
+      "result": "passed",
+      "elapsed_ms": 2887
+    },
+    {
+      "name": "environment-group-navigation",
+      "result": "passed",
+      "elapsed_ms": 845
+    },
+    {
+      "name": "current-run-results",
+      "result": "passed",
+      "elapsed_ms": 6271
+    },
+    {
+      "name": "current-run-changes",
+      "result": "passed",
+      "elapsed_ms": 5503
+    },
+    {
+      "name": "conversation-reading-and-find",
+      "result": "passed",
+      "elapsed_ms": 7148
+    },
+    {
+      "name": "tool-output-and-prompt-reuse",
+      "result": "passed",
+      "elapsed_ms": 5694
+    },
+    {
+      "name": "composer-action-navigation",
+      "result": "passed",
+      "elapsed_ms": 6116
+    },
+    {
+      "name": "mobile-and-keyboard-layout",
+      "result": "passed",
+      "elapsed_ms": 1972
+    },
+    {
+      "name": "pagination-and-stale-modal",
+      "result": "passed",
+      "elapsed_ms": 1092
+    }
+  ],
+  "screenshots": [
+    {
+      "bytes": 85651,
+      "sha256": "5e666f4aec527534b2747f09e1559bfcc0781507086d8606a17792e7f693d3f7",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-inline-picker-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 120890,
+      "sha256": "08cb0b7db8d8e517fd3ac2b2e499b61fac372b8758eeccd977ab513c5257d02b",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-approval-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 51709,
+      "sha256": "ec26204f9479e2bec70a3981297b70ab402c5da745429a7c275db042ddba13e7",
+      "width": 390,
+      "height": 844,
+      "file": "ex-agent-mobile-approval-zh-light.png",
+      "original": true,
+      "language": "zh",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 44460,
+      "sha256": "e69a80666ad2e5e10f495736d85fcc80697e9da33f2ddf7ff00508d87793388a",
+      "width": 390,
+      "height": 844,
+      "file": "ex-agent-mobile-pinned-sessions-zh-light.png",
+      "original": true,
+      "language": "zh",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 129544,
+      "sha256": "6ce22eaba8b1df2295eea7cacb771e493786467b4f53b0babf982b8e62865d1e",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-current-run-results-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 150596,
+      "sha256": "b10b23dc34bf533d3582651cd65435bfb4a6ea28057374482829e9165f8a5d2d",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-changes-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 201218,
+      "sha256": "4c45f9800bcdc2ba643410cc5c7e2dfb7e43d17fc285b4bf1984d64dde8cb17b",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-reading-find-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 282496,
+      "sha256": "0e34e9fec0b6191df427aed300bc3c9a2ba739117d0e243020995c069bac6b72",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-tool-full-text-en-light.png",
+      "original": true,
+      "language": "en",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 27770,
+      "sha256": "86d46bc616a37b11b7c9ee8c245248b853bb10d697eb76858745c56b607d50ce",
+      "width": 390,
+      "height": 448,
+      "file": "ex-agent-mobile-short-actions-en-dark.png",
+      "original": true,
+      "language": "en",
+      "theme": "dark",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 133217,
+      "sha256": "a74f5bfc452527950d8e7c94087b77b31d3a37078e766c662bdd42de62290391",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-desktop-conversation-zh-dark.png",
+      "original": true,
+      "language": "zh",
+      "theme": "dark",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 49333,
+      "sha256": "b0ba35f286d58f2254982e6965a0d6a589da47560344d4e11d483e1a1073d918",
+      "width": 390,
+      "height": 844,
+      "file": "ex-agent-mobile-conversations-zh-light.png",
+      "original": true,
+      "language": "zh",
+      "theme": "light",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    },
+    {
+      "bytes": 30644,
+      "sha256": "877c4784c58ca1b370cd18fe0dd41ea8cb7fd1d7d3fa81b63b8fc4a6dd405972",
+      "width": 390,
+      "height": 448,
+      "file": "ex-agent-mobile-short-composer-en-dark.png",
+      "original": true,
+      "language": "en",
+      "theme": "dark",
+      "job_id": 159371205844,
+      "artifact_id": 17760131116,
+      "run_attempt": 1
+    }
+  ],
+  "native_screenshots": [
+    {
+      "bytes": 67273,
+      "sha256": "eea851fdb900739256ccd3033a134dda2bbbe17db22eeca4a64b74274939ba8f",
+      "width": 1440,
+      "height": 1000,
+      "file": "ex-agent-linux-x64-native-workspace.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 1,
+      "job_id": 159371206509,
+      "artifact_id": 17760336385,
+      "artifact_bytes": 62059,
+      "artifact_sha256": "df75f0bfdd296a563421875c40cfa3be56548fbf93f01a6b19ccfe3f6fb6bbb8",
+      "package_artifact_id": 17760391326,
+      "package_artifact_bytes": 12698790,
+      "package_artifact_sha256": "99eac1dde2a0866bbf45b2220791eb9426c50cd19f94dc966ce22a542b555014",
+      "capture_type": "original installed x86_64-unknown-linux-gnu native desktop task and Markdown export",
+      "physical_user_device": "not_run",
+      "conversation_export_bytes": 179,
+      "conversation_export_sha256": "ab7db7e9d51e5e30ca2650264907b7235e4f8a6907bc86f77ff4c13f04c66499"
+    },
+    {
+      "bytes": 56690,
+      "sha256": "80a3d26a54ed67ccdaee5264818e965d19284dd2c73cf5f824e0b402ac109709",
+      "width": 1024,
+      "height": 768,
+      "file": "ex-agent-windows-x64-native-workspace.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 1,
+      "job_id": 159371206436,
+      "artifact_id": 17760272998,
+      "artifact_bytes": 56745,
+      "artifact_sha256": "5b31e5eef9a62525b7a4e4e361809354d51a0bbd8fafc73041a389a3ba1a7336",
+      "package_artifact_id": 17759748256,
+      "package_artifact_bytes": 6931153,
+      "package_artifact_sha256": "3d44aa2fe3c4e808c47adb9d57e82d07d36d887596b0ecf37427a8276509884a",
+      "capture_type": "original installed x86_64-pc-windows-msvc native desktop task and Markdown export",
+      "physical_user_device": "not_run",
+      "conversation_export_bytes": 179,
+      "conversation_export_sha256": "ab7db7e9d51e5e30ca2650264907b7235e4f8a6907bc86f77ff4c13f04c66499"
+    },
+    {
+      "bytes": 228967,
+      "sha256": "114b7929014765dd36df120f470e20fc0541f522f1f8e3a0fef0b910a8e66b87",
+      "width": 1920,
+      "height": 1080,
+      "file": "ex-agent-macos-intel-native-workspace.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 2,
+      "job_id": 159385352109,
+      "artifact_id": 17761124697,
+      "artifact_bytes": 207089,
+      "artifact_sha256": "89c0f86a40e0d8d7569b2960ac1fac6c2c5e54b32b15b020e53719766aff7fb7",
+      "package_artifact_id": 17762283359,
+      "package_artifact_bytes": 12515612,
+      "package_artifact_sha256": "c2f73c50621b9be5bd8b033480db15a8086488157391d4c6ddb1ded2eca27aa2",
+      "capture_type": "original installed x86_64-apple-darwin native desktop task and Markdown export",
+      "physical_user_device": "not_run",
+      "conversation_export_bytes": 179,
+      "conversation_export_sha256": "ab7db7e9d51e5e30ca2650264907b7235e4f8a6907bc86f77ff4c13f04c66499"
+    },
+    {
+      "bytes": 141426,
+      "sha256": "cffcdf091c25b53216c603611dfcdadcd70cfd221180f359d5f58e4ab0e5a315",
+      "width": 1024,
+      "height": 768,
+      "file": "ex-agent-macos-arm64-native-workspace.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 1,
+      "job_id": 159371206535,
+      "artifact_id": 17761376045,
+      "artifact_bytes": 132914,
+      "artifact_sha256": "b3d5b066ee1dee2f011d0d4293c86b0a237492e5934aa2a97dae73ed61b3e657",
+      "package_artifact_id": 17761256410,
+      "package_artifact_bytes": 11336522,
+      "package_artifact_sha256": "3658d4841e9b7534b744badd7a63b8b456af5c4d3b3c2f1bba055a8e3bd70b7b",
+      "capture_type": "original installed aarch64-apple-darwin native desktop task and Markdown export",
+      "physical_user_device": "not_run",
+      "conversation_export_bytes": 179,
+      "conversation_export_sha256": "ab7db7e9d51e5e30ca2650264907b7235e4f8a6907bc86f77ff4c13f04c66499"
+    },
+    {
+      "bytes": 150247,
+      "sha256": "1f21b05dd0525379a9df4c84c0061fe45cea599be4ca3395caccf73612a83895",
+      "width": 1080,
+      "height": 2400,
+      "file": "ex-agent-android-native-task.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 1,
+      "job_id": 159371206445,
+      "artifact_id": 17759567740,
+      "artifact_bytes": 1433406,
+      "artifact_sha256": "cf299c4b193fdbcbb2c13a28f962b2c5719b8f33b5493129670407a2eabdee0c",
+      "package_artifact_id": 17760266962,
+      "package_artifact_bytes": 5449555,
+      "package_artifact_sha256": "6e15732f46701914af7d1f2a01d2b95867f753346f4c2b653adbed9584862d33",
+      "capture_type": "original android emulator/simulator native application after an authenticated HTTPS task",
+      "physical_user_device": "not_run",
+      "native_task_receipt_verified": true,
+      "native_task_cleanup_confirmed": true,
+      "native_task_event_cursor": 32
+    },
+    {
+      "bytes": 196028,
+      "sha256": "663bb8f94ec11beb934851be755bd5316eb97c853b4238dfdc0fe6895547565b",
+      "width": 1206,
+      "height": 2622,
+      "file": "ex-agent-ios-native-task.png",
+      "original": true,
+      "source_commit": "2705257443b36020df41c4625f28ab5ceaeb837d",
+      "version": "1.1.0-rc.4",
+      "run_id": 51565562404,
+      "run_attempt": 3,
+      "job_id": 159394432277,
+      "artifact_id": 17762718902,
+      "artifact_bytes": 1603755,
+      "artifact_sha256": "e58bb65995f302bc2958834192e71c984b439c2d891b5791e262b6b684c9104d",
+      "package_artifact_id": 17763437503,
+      "package_artifact_bytes": 1602040,
+      "package_artifact_sha256": "f0862e82abc09882f83b35db5c9a4a2339c1727b65021c9d19be2dd3113d2cfa",
+      "capture_type": "original ios emulator/simulator native application after an authenticated HTTPS task",
+      "physical_user_device": "not_run",
+      "native_task_receipt_verified": true,
+      "native_task_cleanup_confirmed": true,
+      "native_task_event_cursor": 32
+    }
+  ],
+  "visual_review": {
+    "web_original_images_reviewed": 12,
+    "native_original_images_reviewed": 6,
+    "status": "passed",
+    "reviewer": "root and platform reviewers",
+    "notes": "Root viewed all 12 Web and all 6 native originals. Platform reviewers also inspected their native originals. Dimensions, OS framing and bytes were retained. Short browser viewports are not native software-keyboard or physical-device acceptance."
+  },
+  "release": {
+    "tag": "v1.1.0-rc.4",
+    "url": "https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4",
+    "published_at": "2026-12-24T12:06:14Z",
+    "publisher_job_id": 159423956710,
+    "public_assets_verified": 71,
+    "publication_attempt": 5
+  },
+  "cancellation_history_file": "ci-cancellations.json",
+  "cancellation_history_sha256": "14ef27b8b980775c6de5207291166906d1fbc209f47513972115207adb6966af"
+}
