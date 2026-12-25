@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -83,6 +83,7 @@ function exAgentApp() {
     drafts:readStorage('sessionStorage','ex-agent:drafts',{}),submissions:readStorage('sessionStorage','ex-agent:submissions',{}),
     readingPositions:new Map(),pendingReading:null,followLatest:true,newContent:false,historyHasMore:true,adjustingScroll:false,
     find:{open:false,query:'',key:null,matches:[],opener:null},
+    activityFilter:'all',activityScope:null,
     uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,settingsSection:'general',
   };
   state.drafts=recordObject(state.drafts);
@@ -758,7 +759,7 @@ function exAgentApp() {
     let banners='';
     if(state.createError&&!selected)banners+=`<div class="notice danger" role="alert">${icon('warning')}<span>${h(state.createError)}</span></div>`;
     if(state.homeCreate&&!selected)banners+=`<div class="run-progress" role="status">${icon('activity')}<span>${label('creatingTask')}</span></div>`;
-    if(running){const projection=currentProjection(),tool=projection.tools.findLast(item=>item.status==='running');banners+=`<div class="run-progress" data-testid="run-progress" role="status">${icon(projection.phase==='tool'?'tool':'activity')}<strong>${h(t('phase_'+projection.phase))}</strong>${tool?`<span>${h(tool.name)}</span>`:''}<small>${h(t('currentToolCount',{count:projection.tools.length}))}</small></div>`;}
+    if(running){const projection=currentProjection(),tool=projection.tools.findLast(item=>item.status==='running');banners+=`<div class="run-progress" data-testid="run-progress" role="status">${icon(projection.phase==='tool'?'tool':'activity')}<strong>${h(t('phase_'+projection.phase))}</strong>${tool?`<span>${h(tool.name)}</span>`:''}<small>${h(t('currentToolCount',{count:projection.tools.length}))}</small><button type="button" class="text-button run-activity-link" data-action="open-run-activity" data-testid="open-run-activity">${label('activity')}${icon('chevron')}</button></div>`;}
     if(['disconnected','reconnecting'].includes(state.connection))banners+=`<div class="connection-notice">${icon('warning')}<div><strong>${label('connectionInterrupted')}</strong><p>${label('connectionDoesNotStop')}</p></div>${button('refresh','reconnectCheck',{icon:'refresh',testId:'reconnect-check',disabled:state.connection==='reconnecting'})}</div>`;
     const submission=currentSubmission();
     if(submission)banners+=`<div class="notice warning" data-testid="uncertain-submission">${icon('warning')}<div><strong>${label('uncertainTitle')}</strong><p>${label('uncertainBody')}</p>${button('check-receipt','checkReceipt',{icon:'refresh',testId:'check-receipt',disabled:state.busy})}</div></div>`;
@@ -840,8 +841,22 @@ function exAgentApp() {
       return;
     }
     if(state.inspectorTab==='activity'){
-      const events=projection.events.filter(item=>item.event.kind!=='model').slice(-70).reverse();
-      show(runOverview(projection)+`<p class="result-scope">${label('currentRunScope')}</p>`+(events.length?`<div class="kicker section-kicker">${h(t('eventCount',{count:projection.events.length}))}</div><ol class="activity-list">${events.map(item=>`<li class="activity-item"><strong>${h(friendlyEvent(item))}</strong>${item.event.name?`<span>${h(item.event.name)}</span>`:''}<details class="diagnostics" data-diagnostic-key="event-${item.sequence}"><summary>${label('technicalDetails')}</summary><span>#${item.sequence} · run ${item.run_id} · turn ${item.turn_id}</span></details></li>`).join('')}</ol>`:`<div class="empty-panel">${icon('activity')}${label('noActivity')}</div>`));
+      const scope=JSON.stringify([state.authEpoch,state.selectedId,projection.runId]);
+      if(state.activityScope!==scope){state.activityScope=scope;state.activityFilter='all';}
+      const activity=projectRunActivity(projection,state.activityFilter);
+      const focused=target.contains(document.activeElement)&&document.activeElement?.dataset.action==='activity-filter'?document.activeElement.dataset.filter:null;
+      const filters=['all','tools','model','control'].map(filter=>'<button type="button" class="activity-filter" data-action="activity-filter" data-testid="activity-filter-'+filter+'" data-filter="'+filter+'" aria-pressed="'+(activity.filter===filter)+'">'+label('activity_'+filter)+' <span>'+activity.totals[filter]+'</span></button>').join('');
+      const summary='<div class="activity-metrics" data-testid="activity-metrics"><div class="activity-metric"><span>'+label('activityRequests')+'</span><strong>'+activity.requests+'</strong></div><div class="activity-metric"><span>'+label('activityRetries')+'</span><strong>'+activity.retries+'</strong></div></div><div class="activity-tool-states" data-testid="activity-tool-states">'+Object.entries(activity.counts).filter(([,count])=>count>0).map(([status,count])=>'<span class="activity-state state-'+status+'" data-testid="activity-count-'+status+'">'+label(status)+' <strong>'+count+'</strong></span>').join('')+'</div>';
+      const events=activity.rows;
+      const rows=events.map(({envelope:item,category,status,detail})=>
+        '<li class="activity-item" data-testid="activity-row" data-category="'+category+'" data-run-id="'+h(item.run_id)+'" data-sequence="'+h(item.sequence)+'"><div class="activity-row-heading"><strong>'+h(friendlyEvent(item))+'</strong>'+
+        (status?'<span class="activity-state state-'+status+'">'+label(status)+'</span>':'')+'</div>'+
+        (detail?'<span class="activity-detail">'+h(detail)+'</span>':'')+
+        (item.event.kind==='retry_waiting'&&Number.isSafeInteger(item.event.delay_ms)&&item.event.delay_ms>=0?'<span>'+h(t('activityRetryDelay',{ms:item.event.delay_ms}))+'</span>':'')+
+        '<details class="diagnostics" data-diagnostic-key="event-'+item.sequence+'"><summary>'+label('technicalDetails')+'</summary><span>#'+h(item.sequence)+' · run '+h(item.run_id)+' · turn '+h(item.turn_id)+' · step '+h(item.step)+' · attempt '+h(item.attempt)+'</span></details></li>').join('');
+      show(runOverview(projection)+summary+'<p class="result-scope">'+label('activityLoadedScope')+'</p><div class="activity-filters" role="group" aria-label="'+label('activity')+'">'+filters+'</div><p class="activity-range" data-testid="activity-range">'+h(t('activityRange',{shown:events.length,total:activity.matched}))+'</p>'+
+        (rows?'<ol class="activity-list">'+rows+'</ol>':'<div class="empty-panel">'+icon('activity')+label(activity.totals.all?'activityNoMatches':'noActivity')+'</div>'));
+      if(focused)target.querySelector('[data-testid="activity-filter-'+focused+'"]')?.focus({preventScroll:true});
       return;
     }
     if(state.inspectorTab==='results'){
@@ -1438,6 +1453,8 @@ function exAgentApp() {
       'toggle-navigation':()=>{saveDraft();state.navigationCollapsed=!state.navigationCollapsed;state.focusRestore=null;saveLayout();renderLayout();},
       'focus-conversation':focusConversation,
       'toggle-inspector':()=>{state.focusRestore=null;if(isMobile()){state.tab=['activity','results','changes'].includes(state.tab)?'conversation':'activity';setRoute(state.selectedId,state.tab);}else state.inspector=!state.inspector;saveLayout();renderLayout();renderInspector();},
+      'open-run-activity':()=>showRunPanel('activity'),
+      'activity-filter':()=>{if(['all','tools','model','control'].includes(target.dataset.filter)){state.activityFilter=target.dataset.filter;renderInspector();}},
       'inspector-tab':()=>{state.inspectorTab=target.dataset.tab;if(isMobile()&&['activity','results','changes'].includes(state.inspectorTab)){state.tab=state.inspectorTab;setRoute(state.selectedId,state.tab);}renderInspector();renderLayout();},
       'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){$('.shell')?.classList.add('navigation-open');return;}state.tab=tab;if(tab!=='conversation')state.inspectorTab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();},
       'suggestion':()=>applySuggestion(target.dataset.kind),

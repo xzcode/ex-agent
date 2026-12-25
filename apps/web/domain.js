@@ -216,6 +216,48 @@ function currentRunPhase(view, events, report, runId, tools) {
   }
 }
 
+/** Read-only activity projection from the already scoped durable run.
+ * No wall-clock times or completion percentage: event v2 has no timestamp.
+ * Model streaming deltas are intentionally omitted from the activity list.
+ */
+export function projectRunActivity(projection, filter = 'all', limit = 70) {
+  const filters = ['all', 'tools', 'model', 'control'];
+  if (!filters.includes(filter)) filter = 'all';
+  const events = Array.isArray(projection?.events) ? projection.events : [];
+  const tools = Array.isArray(projection?.tools) ? projection.tools : [];
+  const toolById = new Map(tools.map(tool => [tool.callId, tool]));
+  const counts = { planned: 0, running: 0, completed: 0, error: 0, unknown: 0 };
+  for (const tool of tools) if (Object.hasOwn(counts, tool.status)) counts[tool.status]++;
+  const rows = [];
+  for (const envelope of events) {
+    const e = envelope.event;
+    if (e.kind === 'model') continue;
+    let category = 'control', status = null, detail = null;
+    if (['tool_started', 'tool_finished', 'tool_unknown', 'authorization_checked'].includes(e.kind)) {
+      category = 'tools';
+      const id = e.result?.call_id ?? e.call_id;
+      detail = e.result?.name ?? e.name ?? toolById.get(id)?.name ?? id ?? null;
+      if (e.kind === 'tool_started') status = 'running';
+      if (e.kind === 'tool_unknown') status = 'unknown';
+      if (e.kind === 'tool_finished' && typeof e.result?.is_error === 'boolean') status = e.result.is_error ? 'error' : 'completed';
+    } else if (['context_prepared', 'model_requested', 'model_turn_received', 'model_failed', 'retry_waiting'].includes(e.kind)) {
+      category = 'model';
+      if (e.kind === 'model_failed') status = 'error';
+    }
+    rows.push({ envelope, category, status, detail });
+  }
+  const totals = { all: rows.length, tools: 0, model: 0, control: 0 };
+  for (const row of rows) totals[row.category]++;
+  const matched = rows.filter(row => filter === 'all' || row.category === filter);
+  const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 500) : 70;
+  return {
+    counts, totals, filter, matched: matched.length,
+    requests: events.filter(item => item.event.kind === 'model_requested').length,
+    retries: events.filter(item => item.event.kind === 'retry_waiting').length,
+    rows: matched.slice(-max).reverse(),
+  };
+}
+
 const changeKinds = { file_write: 'applied', file_patch: 'applied', file_diff: 'preview', git_diff: 'snapshot' };
 
 /** One record per returned tool call. These are never a repository's net diff.

@@ -779,6 +779,23 @@ async function main() {
         const events=(await api(context,sessionPath+'/events?after=0&limit=500')).value.events;
         assert.deepEqual(events.filter(item=>item.event.kind==='user_message').map(item=>item.event.text),['/chain','/recover']);
         assert.equal(observed.requests.filter(request=>request.path.endsWith('/runs')).length,2,'Reconciliation replayed a submitted task');
+        // Activity filters are read-only and reflect only the admitted second run.
+        const postsBeforeActivity=observed.requests.length;
+        await desktop.locator('[data-action="inspector-tab"][data-tab="activity"]').click();
+        await desktop.getByTestId('activity-metrics').waitFor({state:'visible'});
+        const rows=desktop.getByTestId('activity-row');
+        assert.ok(await rows.count()>0);
+        assert.deepEqual([...new Set(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.runId)))],[String(current.run_id)]);
+        await desktop.getByTestId('activity-filter-tools').click();
+        assert.equal(await desktop.getByTestId('activity-filter-tools').getAttribute('aria-pressed'),'true');
+        assert.ok(await rows.count()>0);
+        assert.deepEqual([...new Set(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.category)))],['tools']);
+        await desktop.getByTestId('activity-filter-model').click();
+        assert.ok(await rows.count()>0);
+        assert.deepEqual([...new Set(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.category)))],['model']);
+        await desktop.getByTestId('activity-filter-all').click();
+        assert.equal(observed.requests.length,postsBeforeActivity,'Activity filters submitted a mutation');
+        await desktop.locator('[data-action="inspector-tab"][data-tab="results"]').click();
         await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
         await desktop.getByTestId('copy-result').click();
         assert.equal(await desktop.evaluate(()=>navigator.clipboard.readText()),current.report.final_answer);
