@@ -13,7 +13,7 @@ members = [
 exclude = ["lessons/m01", "lessons/m02", "lessons/m03", "lessons/m04", "lessons/m05", "lessons/m06", "lessons/m07", "lessons/m08", "lessons/m09", "lessons/m10"]
 
 [workspace.package]
-version = "1.1.0-rc.4"
+version = "1.1.0-rc.5"
 edition = "2021"
 publish = false
 

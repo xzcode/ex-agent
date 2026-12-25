@@ -1,29 +1,29 @@
 # EX Agent 下载与首次运行
 
-本指南对应 **1.1.0-rc.4**。下列文件名来自当前打包脚本；只有在 [GitHub Releases](https://github.com/xzcode/ex-agent/releases) 中出现该候选版及对应附件后，才表示可以下载。请以该次 Release 的 commit、`EX-Agent-1.1.0-rc.4-client-manifests.json` 和同名 `.sha256` 文件核对产物。构建目标列表本身不代表所有平台已经发布。
+本指南对应 **1.1.0-rc.5**。下列文件名来自当前打包脚本；只有在 [GitHub Releases](https://github.com/xzcode/ex-agent/releases) 中出现该候选版及对应附件后，才表示可以下载。请以该次 Release 的 commit、`EX-Agent-1.1.0-rc.5-client-manifests.json` 和同名 `.sha256` 文件核对产物。构建目标列表本身不代表所有平台已经发布。
 
 ## 1. 选择下载文件
 
 | 要使用的客户端 | Release 附件 | 安装或部署方式 |
 | --- | --- | --- |
-| Windows x64 桌面 | `EX-Agent-1.1.0-rc.4-windows-x86_64-setup.exe` | 运行安装器，再从开始菜单打开 EX Agent；需可用的 WebView2 运行时。 |
-| macOS Apple Silicon 桌面 | `EX-Agent-1.1.0-rc.4-macos-arm64.dmg` | 打开 DMG，把 EX Agent 拖入 Applications。 |
-| macOS Intel 桌面 | `EX-Agent-1.1.0-rc.4-macos-x86_64.dmg` | 同上，选择 Intel 包。 |
-| Linux x86_64 桌面 | `EX-Agent-1.1.0-rc.4-linux-x86_64.deb` | 在兼容的 Debian/Ubuntu 桌面系统安装 DEB；需 GTK3 / WebKitGTK 4.1。 |
-| Android | `EX-Agent-Mobile-1.1.0-rc.4-android-debug.apk` | 安装 APK；Android 8 / API 26 起，系统 WebView 111 或更高。 |
-| Android 完整分发材料 | `EX-Agent-1.1.0-rc.4-android.zip` | 含同一 APK、签名说明、许可证和包内清单。 |
-| iOS 开发包 | `EX-Agent-1.1.0-rc.4-ios-development.zip` | 包内分别提供 Simulator ZIP 和未签名设备归档；见下文。 |
-| Web 静态客户端 | `EX-Agent-1.1.0-rc.4-web.zip` | 解压后由配套 `ex-agent-service` 提供 `apps/web`，需要同一版本及源码的服务。 |
+| Windows x64 桌面 | `EX-Agent-1.1.0-rc.5-windows-x86_64-setup.exe` | 运行安装器，再从开始菜单打开 EX Agent；需可用的 WebView2 运行时。 |
+| macOS Apple Silicon 桌面 | `EX-Agent-1.1.0-rc.5-macos-arm64.dmg` | 打开 DMG，把 EX Agent 拖入 Applications。 |
+| macOS Intel 桌面 | `EX-Agent-1.1.0-rc.5-macos-x86_64.dmg` | 同上，选择 Intel 包。 |
+| Linux x86_64 桌面 | `EX-Agent-1.1.0-rc.5-linux-x86_64.deb` | 在兼容的 Debian/Ubuntu 桌面系统安装 DEB；需 GTK3 / WebKitGTK 4.1。 |
+| Android | `EX-Agent-Mobile-1.1.0-rc.5-android-debug.apk` | 安装 APK；Android 8 / API 26 起，系统 WebView 111 或更高。 |
+| Android 完整分发材料 | `EX-Agent-1.1.0-rc.5-android.zip` | 含同一 APK、签名说明、许可证和包内清单。 |
+| iOS 开发包 | `EX-Agent-1.1.0-rc.5-ios-development.zip` | 包内分别提供 Simulator ZIP 和未签名设备归档；见下文。 |
+| Web 静态客户端 | `EX-Agent-1.1.0-rc.5-web.zip` | 解压后由配套 `ex-agent-service` 提供 `apps/web`，需要同一版本及源码的服务。 |
 
 需要部署服务或 Linux Worker 时，下载控制器压缩包。它们包含 `ex-agent`、`ex-agent-service`、`ex-agent-worker` 和配置示例：
 
 | 系统 / CPU | 控制器附件 |
 | --- | --- |
-| Linux x86_64 | `ex-agent-1.1.0-rc.4-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux ARM64 | `ex-agent-1.1.0-rc.4-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Intel | `ex-agent-1.1.0-rc.4-x86_64-apple-darwin.tar.gz` |
-| macOS Apple Silicon | `ex-agent-1.1.0-rc.4-aarch64-apple-darwin.tar.gz` |
-| Windows x64 | `ex-agent-1.1.0-rc.4-x86_64-pc-windows-msvc.zip` |
+| Linux x86_64 | `ex-agent-1.1.0-rc.5-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux ARM64 | `ex-agent-1.1.0-rc.5-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Intel | `ex-agent-1.1.0-rc.5-x86_64-apple-darwin.tar.gz` |
+| macOS Apple Silicon | `ex-agent-1.1.0-rc.5-aarch64-apple-darwin.tar.gz` |
+| Windows x64 | `ex-agent-1.1.0-rc.5-x86_64-pc-windows-msvc.zip` |
 
 图形桌面用户选择上面的安装器；Linux ARM64 当前提供控制器，桌面 DEB 的目标为 x86_64。
 
@@ -32,14 +32,14 @@
 Linux 在下载目录执行：
 
 ```sh
-sha256sum -c EX-Agent-1.1.0-rc.4-linux-x86_64.deb.sha256
-sudo apt install ./EX-Agent-1.1.0-rc.4-linux-x86_64.deb
+sha256sum -c EX-Agent-1.1.0-rc.5-linux-x86_64.deb.sha256
+sudo apt install ./EX-Agent-1.1.0-rc.5-linux-x86_64.deb
 ex-agent-desktop
 ```
 
 macOS 用 `shasum -a 256 -c 文件名.dmg.sha256` 校验相应 DMG。将应用拖入 Applications 后打开 `/Applications/EX Agent.app`。当前 RC 采用开发预览分发，尚无 Developer ID 公证。确认下载来源与校验和并尝试打开后，若系统提示开发者无法验证或未公证，可按 Apple 的[单个应用放行步骤](https://support.apple.com/en-us/102445)：系统设置 → 隐私与安全性 → 仍要打开 → 打开。文件损坏、被篡改或恶意软件警告应先核对产物并重新下载，不按未公证提示处理。
 
-Windows 可在 PowerShell 中运行 `Get-FileHash .\EX-Agent-1.1.0-rc.4-windows-x86_64-setup.exe -Algorithm SHA256`，与同名 `.sha256` 内容比较，再运行安装器。生产代码签名尚未配置，具体签名状态以该次分发清单为准。记下安装目录，后面的模型配置需要直接启动其中的 `ex-agent-desktop.exe`。
+Windows 可在 PowerShell 中运行 `Get-FileHash .\EX-Agent-1.1.0-rc.5-windows-x86_64-setup.exe -Algorithm SHA256`，与同名 `.sha256` 内容比较，再运行安装器。生产代码签名尚未配置，具体签名状态以该次分发清单为准。记下安装目录，后面的模型配置需要直接启动其中的 `ex-agent-desktop.exe`。
 
 首次启动会自动打开本机工作台。在首页输入框底栏选择 `mock` / 通用（Basic），在上沿选择“无需工作区”，输入 `/chain` 后点击“发送任务”。工作台会创建会话并开始一次执行。也可从顶部“新建会话”先创建空会话，再发送任务。执行记录应包含 `add`、`multiply`，最后得到 `600`。这是明确标注的离线模型演示，工具和服务实际运行；不需要模型 API Key，也不消耗模型 API。
 
@@ -208,21 +208,21 @@ exec ./ex-agent-service --config "/ABSOLUTE/PRIVATE/service.toml"
 Android 下载并校验 APK后，用手机的系统安装器打开；开发设备也可使用已经配置好的 Android Platform Tools：
 
 ```sh
-adb install ./EX-Agent-Mobile-1.1.0-rc.4-android-debug.apk
+adb install ./EX-Agent-Mobile-1.1.0-rc.5-android-debug.apk
 ```
 
 APK 使用开发证书，不能作为生产商店签名版本。不同开发构建的证书可能不同，安装或更新时应核对分发清单。
 
 iOS 开发 ZIP 内包含：
 
-- `EX-Agent-Mobile-1.1.0-rc.4-ios-simulator.zip`：用于 Xcode Simulator。
-- `EX-Agent-Mobile-1.1.0-rc.4-ios-device-unsigned.xcarchive.zip`：未签名的设备归档，供有 Apple 签名和 provisioning 配置的开发者使用；当前没有可直接安装到 iPhone 的已签名 IPA 或 TestFlight 分发。
+- `EX-Agent-Mobile-1.1.0-rc.5-ios-simulator.zip`：用于 Xcode Simulator。
+- `EX-Agent-Mobile-1.1.0-rc.5-ios-device-unsigned.xcarchive.zip`：未签名的设备归档，供有 Apple 签名和 provisioning 配置的开发者使用；当前没有可直接安装到 iPhone 的已签名 IPA 或 TestFlight 分发。
 
 在兼容的 Apple Silicon Mac / Xcode 环境中，先从 Simulator 选择并启动 iOS 16.4 或更新的 iPhone 模拟器，再执行：
 
 ```sh
-unzip EX-Agent-1.1.0-rc.4-ios-development.zip -d ex-agent-ios
-ditto -x -k ex-agent-ios/EX-Agent-Mobile-1.1.0-rc.4-ios-simulator.zip ex-agent-ios/simulator
+unzip EX-Agent-1.1.0-rc.5-ios-development.zip -d ex-agent-ios
+ditto -x -k ex-agent-ios/EX-Agent-Mobile-1.1.0-rc.5-ios-simulator.zip ex-agent-ios/simulator
 xcrun simctl install booted ex-agent-ios/simulator/EXAgentMobile.app
 xcrun simctl launch booted com.exzone.agent.mobile
 ```
@@ -241,7 +241,13 @@ xcrun simctl launch booted com.exzone.agent.mobile
 
 会话按真实工作区和 Worker 分组，可以搜索、置顶或统一折叠。桌面支持收起导航、专注模式和拖动详情面板宽度；手机使用“会话、对话、执行记录、结果”四个底栏入口。
 
-在详情的“变更”页查看本轮工具返回的差异。“已应用”是成功写入记录，“拟议差异”尚未写入，“Git 快照”可能包含其他来源的修改。每条记录可展开和复制，查看本身不执行工具。完整操作与本轮范围见 [CLIENTS.md](CLIENTS.md#常用操作) 和 [M42–M44 计划](M42-M44-PLAN.md)。
+首页建议会追加到已有草稿末尾，保留原有文字；选择建议不会发送任务。默认 Enter 换行、Command/Ctrl+Enter 发送；在“设置 → 通用”可改为 Enter 发送、Shift+Enter 换行，发送按钮和组合键仍可用。
+
+Command/Ctrl+, 打开分组设置。“阅读”可分别调整正文和代码字号并即时预览；恢复默认字号只改变这两项。阅读字号不缩放整个界面，手机输入框保持至少 16px。偏好保存在当前浏览器来源，同源刷新可恢复，不跨设备同步；桌面动态 loopback 来源不承诺跨重启保留。
+
+Command/Ctrl+/ 或输入框下方快捷键提示打开可搜索帮助。Command/Ctrl+K 搜索操作与已加载会话；从其他弹窗按一次可直接切入，Home/End 选择首尾，再次按 Command/Ctrl+K 或 Escape 关闭。设置和查看操作不提交任务或批准工具。
+
+在详情的“变更”页查看本轮工具返回的差异。“已应用”是成功写入记录，“拟议差异”尚未写入，“Git 快照”可能包含其他来源的修改。每条记录可展开和复制，查看本身不执行工具。完整操作见 [CLIENTS.md](CLIENTS.md#常用操作)，本轮交互范围和验收状态见 [M48–M50 计划](M48-M50-PLAN.md)；差异展示边界见 [M42–M44 计划](M42-M44-PLAN.md)。
 
 ## 配置和交付依据
 

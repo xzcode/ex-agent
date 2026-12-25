@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -67,6 +67,10 @@ function exAgentApp() {
   const collapsedGroups=new Set(Array.isArray(savedGroups)?savedGroups.filter(key=>typeof key==='string'):[]);
   let language = ['zh','en'].includes(preferences.language) ? preferences.language : (navigator.language.toLowerCase().startsWith('zh')?'zh':'en');
   let theme = ['system','light','dark'].includes(preferences.theme) ? preferences.theme : 'system';
+  let interaction = normalizeInteractionPreferences(preferences);
+  const modifierKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform??'') ? '⌘' : 'Ctrl';
+  const modifiedKey = key => modifierKey+' + '+key;
+  const sendKey = () => interaction.sendMode==='enter'?'Enter':modifiedKey('Enter');
   let t = translator(language);
   const initial = parseRoute(location.hash);
   const state = {
@@ -79,7 +83,7 @@ function exAgentApp() {
     drafts:readStorage('sessionStorage','ex-agent:drafts',{}),submissions:readStorage('sessionStorage','ex-agent:submissions',{}),
     readingPositions:new Map(),pendingReading:null,followLatest:true,newContent:false,historyHasMore:true,adjustingScroll:false,
     find:{open:false,query:'',key:null,matches:[],opener:null},
-    uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,
+    uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,settingsSection:'general',
   };
   state.drafts=recordObject(state.drafts);
   state.submissions=recordObject(state.submissions);
@@ -104,12 +108,17 @@ function exAgentApp() {
     return currentRunProjection(state.view,state.events);
   };
   const setHtml = (node,html) => { if (node && node.dataset.rendered!==html) { node.innerHTML=html;node.dataset.rendered=html; } };
+  const savePreferences = () => writeStorage('localStorage','ex-agent:preferences',{language,theme,...interaction});
+  const applyReadingPreferences = () => {
+    document.documentElement.style.setProperty('--chat-font-size',interaction.chatFontSize+'px');
+    document.documentElement.style.setProperty('--code-font-size',interaction.codeFontSize+'px');
+  };
   const applyTheme = () => {
     const effective=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;
     document.documentElement.dataset.theme=effective;
     document.documentElement.lang=language==='zh'?'zh-CN':'en';
     $('meta[name="theme-color"]').content=effective==='dark'?'#11131b':'#f7f8fb';
-    writeStorage('localStorage','ex-agent:preferences',{language,theme});
+    applyReadingPreferences();savePreferences();
   };
   applyTheme();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
@@ -121,6 +130,15 @@ function exAgentApp() {
     const input=$('#prompt');
     if(input)state.drafts[state.selectedId??'@new']=input.value;
     writeStorage('sessionStorage','ex-agent:drafts',state.drafts);
+  }
+  function captureComposerEditingPosition() {
+    const input=$('#prompt');
+    return input?{id:state.selectedId,auth:state.authEpoch,value:input.value,start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scrollTop:input.scrollTop}:null;
+  }
+  function restoreComposerEditingPosition(position) {
+    const input=$('#prompt');
+    if(!input||!position||position.id!==state.selectedId||position.auth!==state.authEpoch||position.value!==input.value)return;
+    input.setSelectionRange(position.start,position.end,position.direction);input.scrollTop=position.scrollTop;
   }
   function rememberSubmissions() { writeStorage('sessionStorage','ex-agent:submissions',state.submissions); }
   function failureText(error) {
@@ -244,10 +262,10 @@ function exAgentApp() {
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <div id="composer-context" class="composer-context composer-scope" data-testid="composer-context"></div>
               <form id="composer-form" class="composer">
-                <textarea id="prompt" data-testid="prompt" rows="2" spellcheck="true" placeholder="${label('promptPlaceholder')}" aria-label="${label('promptPlaceholder')}"></textarea>
+                <textarea id="prompt" data-testid="prompt" rows="2" spellcheck="true" placeholder="${label('promptPlaceholder')}" aria-label="${label('promptPlaceholder')}" aria-describedby="composer-input-hint"></textarea>
                 <div class="composer-bottom">${iconButton('composer-actions','composerActions','plus','id="composer-actions" data-testid="composer-actions"')}<button type="button" class="context-control" data-action="composer-picker" data-kind="profile" id="profile-control" data-testid="composer-profile"></button><span class="spacer"></span><button type="button" class="model-control" data-action="composer-picker" data-kind="model" id="model-control" data-testid="model-control">${icon('spark')}<span>${label('chooseModel')}</span>${icon('chevronDown')}</button><div id="run-control"></div></div>
               </form>
-              <div id="composer-footer" class="composer-footer"><span class="draft-label">${label('draftSaved')}</span><span class="shortcut-label">${label('sendShortcut')} · ${label('inputHint')}</span></div>
+              <div id="composer-footer" class="composer-footer"><span class="draft-label">${label('draftSaved')}</span><button type="button" id="composer-input-hint" class="shortcut-hint" data-action="show-shortcuts" data-testid="send-key-hint" title="${label('shortcuts')}"></button></div>
               <div id="demo-note" class="demo-note" hidden></div>
               <div id="composer-suggestions" class="composer-suggestions"></div>
             </div></div>
@@ -273,8 +291,8 @@ function exAgentApp() {
     $('#conversation-find-input').value=state.find.query;
     $('#prompt').addEventListener('input',()=>{saveDraft();resizeComposer();updateSendAvailability();});
     $('#prompt').addEventListener('keydown',event=>{
-      if(event.isComposing)return;
-      if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();submitTask();}
+      if(event.isComposing||event.keyCode===229||event.repeat)return;
+      if(shouldSubmitComposer(event,interaction.sendMode)){event.preventDefault();submitTask();}
       else if(event.key==='ArrowUp'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&event.target.value===''){
         if(restorePrompt())event.preventDefault();
       }
@@ -705,6 +723,11 @@ function exAgentApp() {
     state.tab='conversation';setRoute(state.selectedId,'conversation');renderLayout();
     input.focus({preventScroll:true});input.setSelectionRange(next.length,next.length);notify(t('addedToDraft'));return true;
   }
+  function applySuggestion(kind) {
+    if(!['code','office','ask'].includes(kind)||!addPromptToDraft(t(kind+'Prompt')))return;
+    if(!state.selectedId)storeComposerContext(availableContext(kind==='code'?'coding':kind==='office'?'office':'basic',state.composerContext??rememberedContext).config);
+    renderComposer();resizeComposer();
+  }
   function restorePrompt() {
     if(!state.selectedId||state.historyHasMore||state.eventError||$('#prompt')?.value)return false;
     const card=state.cards.findLast(item=>item.kind==='user');return card?addPromptToDraft(card.text):false;
@@ -749,7 +772,13 @@ function exAgentApp() {
     setHtml($('#composer-context'),context);
     const demo=$('#demo-note');demo.hidden=connection?.provider!=='mock';demo.textContent=t('demoNotice');
     setHtml($('#composer-suggestions'),selected?'':[['code','code'],['office','file'],['ask','spark']].map(([kind,iconName])=>`<button type="button" class="suggestion" data-action="suggestion" data-kind="${kind}" title="${label(kind+'SuggestionBody')}">${icon(iconName)}<span>${label(kind+'Suggestion')}</span></button>`).join(''));
-    updateSendAvailability();
+    updateComposerHints();updateSendAvailability();
+  }
+  function updateComposerHints() {
+    const hint=$('#composer-input-hint');
+    if(hint)hint.textContent=t('sendKeyHint',{key:sendKey()})+' · '+t(interaction.sendMode==='enter'?'shiftNewlineHint':'newlineHint');
+    const input=$('#prompt');
+    if(input){input.setAttribute('enterkeyhint',interaction.sendMode==='enter'?'send':'enter');input.setAttribute('aria-keyshortcuts',interaction.sendMode==='enter'?'Enter Control+Enter Meta+Enter':'Control+Enter Meta+Enter');}
   }
   function updateSendAvailability() {
     const send=$('#send-task'),input=$('#prompt');
@@ -758,7 +787,7 @@ function exAgentApp() {
     const ready=state.selectedId?state.view&&['idle','completed','failed','cancelled'].includes(state.view.state)&&state.view.cleanup_confirmed:Boolean(home&&home.connection&&(home.profile==='basic'||home.workspace||home.worker));
     const length=utf8Length(input.value);
     send.disabled=!ready||state.busy||Boolean(currentSubmission())||Boolean(awaitingAdmissionView())||state.uncertainActions.has(state.selectedId)||!input.value.trim()||length>(state.catalog?.max_prompt_bytes??0);
-    send.title=length>(state.catalog?.max_prompt_bytes??0)?t('promptTooLarge'):t('sendShortcut');
+    send.title=length>(state.catalog?.max_prompt_bytes??0)?t('promptTooLarge'):t('sendKeyHint',{key:sendKey()});
   }
   function resizeComposer(){const input=$('#prompt');if(!input)return;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,Math.min(isMobile()?window.innerHeight*.25:250,window.innerHeight*.3))+'px';}
   function friendlyEvent(envelope) {
@@ -831,15 +860,17 @@ function exAgentApp() {
       <p class="result-scope">${label('fixedBinding')}</p>`);
   }
   function showModal(kind,title,body,{subtitle='',footer='',focus,context=null,anchor=null}={}) {
+    const opener=modal.open?state.opener:document.activeElement;
     if(modal.open)closeModal(false);
     state.modalVersion++;
-    state.opener=document.activeElement;
+    state.opener=opener;
     state.modalContext=context;
     state.popoverAnchor=anchor;
     modal.dataset.kind=kind;
     modal.className='modal'+(kind==='command'?' command-modal':'')+(anchor?' context-popover':'');
     modal.innerHTML=`<div class="modal-shell"><div class="modal-header"><div><h2 id="modal-title">${h(title)}</h2>${subtitle?`<p>${h(subtitle)}</p>`:''}</div>${iconButton('close-modal','close','close')}</div><div class="modal-body">${body}</div>${footer?`<div class="modal-footer">${footer}</div>`:''}</div>`;
     modal.setAttribute('aria-labelledby','modal-title');
+    modal.removeAttribute('aria-label');
     let node=focus?modal.querySelector(focus):modal.querySelector('input,select,button');
     if(node?.tagName==='SELECT'&&matchMedia('(pointer: coarse)').matches){
       // Choose focus before opening so iOS does not present its native select menu.
@@ -872,7 +903,7 @@ function exAgentApp() {
       if(!opener?.isConnected&&returnControl?.id===state.selectedId&&returnControl.auth===state.authEpoch){
         opener=[...document.querySelectorAll(returnControl.scope+' [data-action="open-tool-part"]')].find(node=>node.dataset.cardKey===returnControl.key&&node.dataset.part===returnControl.part);
       }
-      if(!opener?.isConnected||!opener.getClientRects().length){const prompt=$('#prompt');opener=prompt&&!prompt.disabled&&prompt.getClientRects().length?prompt:$('[data-testid="find-conversation"]');}
+      if(!opener?.isConnected||opener===document.body||modal.contains(opener)||!opener.getClientRects().length){const prompt=$('#prompt');opener=prompt&&!prompt.disabled&&prompt.getClientRects().length?prompt:$('[data-testid="find-conversation"]');}
       opener?.focus({preventScroll:true});
     }
     state.opener=null;
@@ -1147,20 +1178,88 @@ function exAgentApp() {
     }
   }
 }
+  const settingsSections=[['general','settingsGeneral','settings'],['reading','settingsReading','file'],['models','settingsModels','spark'],['about','settingsAbout','globe']];
   function settings() {
-    const body=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section>
-      <section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section>
-      <section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}</small></div></div>`).join('')}</div><p class="small muted readable">${label('hostConfiguration')}</p></section>
-      <section class="setting-section"><h3>${label('shortcuts')}</h3><div class="shortcut-row"><span>${label('findConversation')}</span><kbd>⌘ / Ctrl F</kbd></div><div class="shortcut-row"><span>${label('restorePrompt')}</span><kbd>↑</kbd></div><div class="shortcut-row"><span>${label('commandTitle')}</span><kbd>⌘ / Ctrl K</kbd></div><div class="shortcut-row"><span>${label('send')}</span><kbd>⌘ / Ctrl Enter</kbd></div><div class="shortcut-row"><span>${label('close')}</span><kbd>Esc</kbd></div></section>
-      <section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="small muted readable">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
-    showModal('settings',t('settings'),body,{footer:button('confirm-logout','logout',{className:'danger left',icon:'logout'})+button('close-modal','close')});
+    const body=`<div class="settings-layout"><nav id="settings-tabs" class="settings-nav" role="tablist" aria-label="${label('settingsNavigation')}" aria-orientation="${isMobile()?'horizontal':'vertical'}">${settingsSections.map(([section,name,iconName])=>`<button type="button" id="settings-tab-${section}" role="tab" data-action="settings-section" data-testid="settings-tab" data-section="${section}" aria-controls="settings-panel" aria-selected="${section===state.settingsSection}" tabindex="${section===state.settingsSection?'0':'-1'}">${icon(iconName)}${label(name)}</button>`).join('')}</nav><div id="settings-panel" class="settings-pane" role="tabpanel" tabindex="0"></div></div>`;
+    showModal('settings',t('settings'),body,{footer:button('confirm-logout','logout',{className:'danger left',icon:'logout'})+button('show-shortcuts','shortcuts',{testId:'open-shortcuts'})+button('close-modal','close'),focus:'#settings-tab-'+state.settingsSection});
+    modal.classList.add('settings-modal');renderSettingsSection(state.settingsSection);
+    $('#settings-tabs').addEventListener('keydown',event=>{
+      if(event.isComposing||event.keyCode===229||event.repeat||event.altKey||event.ctrlKey||event.metaKey||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      const tabs=[...$('#settings-tabs').querySelectorAll('[role="tab"]')],index=tabs.indexOf(document.activeElement);if(index<0)return;
+      event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+tabs.length)%tabs.length;
+      renderSettingsSection(tabs[next].dataset.section);tabs[next].focus();
+    });
   }
+  function renderSettingsSection(section) {
+    if(!modal.open||modal.dataset.kind!=='settings'||!settingsSections.some(item=>item[0]===section))return;
+    state.settingsSection=section;
+    for(const tab of $('#settings-tabs').querySelectorAll('[role="tab"]')){const selected=tab.dataset.section===section;tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;}
+    const panel=$('#settings-panel');panel.setAttribute('aria-labelledby','settings-tab-'+section);
+    if(section==='general')panel.innerHTML=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section><section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section><div class="preference-row"><div><label for="send-mode">${label('sendMode')}</label><p id="send-mode-help" class="preference-description"></p></div><div class="field"><select id="send-mode" data-testid="send-mode" aria-describedby="send-mode-help">${[['modifier','sendModeModifier'],['enter','sendModeEnter']].map(([value,name])=>`<option value="${value}" ${value===interaction.sendMode?'selected':''}>${label(name)}</option>`).join('')}</select></div></div><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
+    else if(section==='reading')panel.innerHTML=`${[['chatFontSize','chat-font-size',[14,16,18]],['codeFontSize','code-font-size',[12,14,16]]].map(([key,id,sizes])=>`<div class="preference-row"><div><label for="${id}">${label(key)}</label></div><div class="field"><select id="${id}" data-testid="${id}">${sizes.map(size=>`<option value="${size}" ${size===interaction[key]?'selected':''}>${h(t('fontPixels',{size}))}</option>`).join('')}</select></div></div>`).join('')}<div class="reading-preview" data-testid="reading-preview"><h3>${label('readingPreview')}</h3><p>${label('readingPreviewBody')}</p></div><pre class="reading-code-preview" data-testid="reading-code-preview"><code>${h('const task = { status: "ready" };\nconsole.log(task.status);')}</code></pre><p class="preference-description">${label('readingScopeHelp')}</p><p>${button('reset-reading','readingDefaults',{testId:'reset-reading'})}</p><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
+    else if(section==='models')panel.innerHTML=`<section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}</small></div></div>`).join('')}</div><p class="preference-description">${label('hostConfiguration')}</p></section>`;
+    else panel.innerHTML=`<section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="preference-description">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
+    panel.scrollTop=0;syncInteractionControls();
+    $('#send-mode')?.addEventListener('change',event=>{
+      applyInteractionSettings({...interaction,sendMode:event.target.value});
+      // A longer explanation must not move the active choice behind the footer.
+      event.target.scrollIntoView({block:'nearest',inline:'nearest'});
+    });
+    for(const [id,key] of [['chat-font-size','chatFontSize'],['code-font-size','codeFontSize']])$('#'+id)?.addEventListener('change',event=>applyInteractionSettings({...interaction,[key]:Number(event.target.value)}));
+  }
+  function syncInteractionControls() {
+    for(const [id,key] of [['send-mode','sendMode'],['chat-font-size','chatFontSize'],['code-font-size','codeFontSize']]){const input=$('#'+id);if(input)input.value=String(interaction[key]);}
+    const help=$('#send-mode-help');if(help)help.textContent=t(interaction.sendMode==='enter'?'sendModeEnterHelp':'sendModeModifierHelp',{key:modifiedKey('Enter')});
+  }
+  function applyInteractionSettings(next) {
+    const normalized=normalizeInteractionPreferences(next),position=captureComposerEditingPosition();saveDraft();
+    const changedReading=normalized.chatFontSize!==interaction.chatFontSize||normalized.codeFontSize!==interaction.codeFontSize;
+    if(changedReading&&state.selectedId)state.pendingReading=state.pendingReading??readingPosition();
+    interaction=normalized;applyReadingPreferences();savePreferences();updateComposerHints();updateSendAvailability();syncInteractionControls();
+    if(changedReading&&state.authenticated){renderConversation(true);renderInspector();}
+    resizeComposer();restoreComposerEditingPosition(position);positionContextPopover();
+  }
+  function resetReadingPreferences() {applyInteractionSettings({...interaction,chatFontSize:14,codeFontSize:12});notify(t('readingDefaultsRestored'));}
   function updatePreference(kind,value) {
-    if(kind==='language'&&!['zh','en'].includes(value)||kind==='theme'&&!['system','light','dark'].includes(value))return;
-    saveDraft();saveReadingPosition();state.pendingReading=state.readingPositions.get(state.selectedId)??null;if(kind==='language'){language=value;t=translator(language);}else theme=value;
+    if(!['language','theme'].includes(kind)||kind==='language'&&!['zh','en'].includes(value)||kind==='theme'&&!['system','light','dark'].includes(value))return;
+    const position=captureComposerEditingPosition(),opener=state.opener;
+    saveDraft();saveReadingPosition();state.pendingReading=state.pendingReading??state.readingPositions.get(state.selectedId)??null;if(kind==='language'){language=value;t=translator(language);}else theme=value;
     applyTheme();
     const wasSettings=modal.open&&modal.dataset.kind==='settings';
-    if(state.authenticated){closeModal(false);renderShell();if(wasSettings)settings();}else renderLogin();
+    if(state.authenticated){closeModal(false);renderShell();if(wasSettings){settings();state.opener=opener?.isConnected?opener:$('#prompt');}restoreComposerEditingPosition(position);}else renderLogin();
+  }
+  function shortcutDefinitions() {
+    const modified=(key)=>({keys:modifiedKey(key),aliases:'Cmd Command Meta ⌘ Ctrl Control '+key});
+    return [
+      {group:'Navigation',label:'commandTitle',scope:'Workspace',...modified('K')},
+      {group:'Navigation',label:'settings',scope:'Workspace',...modified(',')},
+      {group:'Navigation',label:'shortcuts',scope:'Workspace',...modified('/')},
+      {group:'Editing',label:'send',scope:'Composer',keys:interaction.sendMode==='enter'?'Enter / '+modifiedKey('Enter'):sendKey(),aliases:'Enter '+modified('Enter').aliases},
+      {group:'Editing',label:'shortcutInsertLine',scope:'Composer',keys:interaction.sendMode==='enter'?'Shift + Enter':'Enter',aliases:'Enter Shift'},
+      {group:'Editing',label:'restorePrompt',scope:'EmptyComposer',keys:'↑',aliases:'ArrowUp Up'},
+      {group:'Find',label:'findConversation',scope:'Workspace',...modified('F')},
+      {group:'Find',label:'shortcutNextMatch',scope:'Find',...modified('G')},
+      {group:'Find',label:'shortcutPreviousMatch',scope:'Find',...modified('Shift + G')},
+      {group:'Find',label:'shortcutNextMatch',scope:'FindInput',keys:'Enter',aliases:'Enter'},
+      {group:'Find',label:'shortcutPreviousMatch',scope:'FindInput',keys:'Shift + Enter',aliases:'Shift Enter'},
+      {group:'Dialogs',label:'shortcutMenuMove',scope:'Menus',keys:'↑ / ↓',aliases:'ArrowUp ArrowDown Up Down'},
+      {group:'Dialogs',label:'shortcutMenuEdges',scope:'Menus',keys:'Home / End',aliases:'Home End'},
+      {group:'Dialogs',label:'shortcutSelectAction',scope:'Menus',keys:'Enter',aliases:'Enter'},
+      {group:'Dialogs',label:'close',scope:'Dialog',keys:'Esc',aliases:'Escape'}
+    ];
+  }
+  function showShortcuts() {
+    showModal('shortcuts',t('shortcuts'),`<div class="shortcuts-search">${icon('search')}<input id="shortcut-search" data-testid="shortcut-search" type="search" aria-label="${label('shortcutsSearch')}" placeholder="${label('shortcutsSearchPlaceholder')}" autocomplete="off" aria-controls="shortcut-results"></div><div id="shortcut-results" class="shortcuts-results" tabindex="0" role="region" aria-label="${label('shortcuts')}"></div>`,{subtitle:t('shortcutsHelpDescription'),footer:button('close-modal','close'),focus:'#shortcut-search'});
+    modal.classList.add('shortcuts-modal');
+    const render=()=>{
+      const needle=$('#shortcut-search').value.trim().toLocaleLowerCase();
+      const matches=shortcutDefinitions().filter(item=>!needle||[t(item.label),t('shortcutGroup'+item.group),t('shortcutScope'+item.scope),item.keys,item.aliases].join(' ').toLocaleLowerCase().includes(needle));
+      $('#shortcut-results').innerHTML=matches.length?['Navigation','Editing','Find','Dialogs'].map(group=>{
+        const rows=matches.filter(item=>item.group===group);return rows.length?`<section class="shortcut-group"><h3>${label('shortcutGroup'+group)}</h3>${rows.map(item=>`<div class="shortcut-item" data-testid="shortcut-row"><div><strong>${label(item.label)}</strong><small>${label('shortcutScope'+item.scope)}</small></div><kbd>${h(item.keys)}</kbd></div>`).join('')}</section>`:'';
+      }).join(''):`<div class="shortcuts-empty empty-panel" data-testid="shortcut-empty" role="status">${label('shortcutsNoMatch')}</div>`;
+    };
+    $('#shortcut-search').addEventListener('input',render);render();
   }
   function commandPalette() {
     if(!state.authenticated)return;
@@ -1177,8 +1276,8 @@ function exAgentApp() {
     };
     input.addEventListener('input',update);
     input.addEventListener('keydown',event=>{
-      if(event.isComposing)return;
-      if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();state.commandIndex=Math.min(Math.max(state.commandIndex+(event.key==='ArrowDown'?1:-1),0),Math.max(0,state.commandMatches.length-1));renderCommandResults();$('#command-list .active')?.scrollIntoView({block:'nearest'});}
+      if(event.isComposing||event.keyCode===229||event.repeat||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+      if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const last=Math.max(0,state.commandMatches.length-1);state.commandIndex=event.key==='Home'?0:event.key==='End'?last:Math.min(Math.max(state.commandIndex+(event.key==='ArrowDown'?1:-1),0),last);renderCommandResults();$('#command-list .active')?.scrollIntoView({block:'nearest'});}
       if(event.key==='Enter'){event.preventDefault();const found=state.commandMatches[state.commandIndex];if(found?.kind==='session')selectSession(found.entry.config.id);else if(found)runQuickCommand(found.id);}
     });
     update();input.focus();
@@ -1201,7 +1300,8 @@ function exAgentApp() {
       {id:'show-results',label:'results',description:'resultsActionHelp',icon:'box',enabled:selected},
       {id:'show-changes',label:'changes',description:'changesActionHelp',icon:'diff',enabled:selected},
       {id:'command',label:'commandTitle',description:'commandActionHelp',icon:'search',enabled:true},
-      {id:'settings',label:'settings',description:'settingsActionHelp',icon:'settings',enabled:true}
+      {id:'settings',label:'settings',description:'settingsActionHelp',icon:'settings',enabled:true},
+      {id:'show-shortcuts',label:'shortcuts',description:'shortcutsActionHelp',icon:'code',enabled:true}
     ].filter(item=>item.enabled);
   }
   function composerActions() {
@@ -1220,7 +1320,7 @@ function exAgentApp() {
     if(!modal.open||!['command','composer-actions'].includes(modal.dataset.kind)||!context||context.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch)return;
     if(!quickCommands().some(item=>item.id===id))return;
     closeModal();
-    const actions={'new-draft':newDraft,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings};
+    const actions={'new-draft':newDraft,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
     actions[id]?.();
   }
   async function sessionOptions() {
@@ -1332,7 +1432,7 @@ function exAgentApp() {
       'find-conversation':openFind,'find-prev':()=>moveFind(-1),'find-next':()=>moveFind(1),'close-find':closeFind,
       'pin-session':()=>togglePin(target.dataset.session),'session-status':()=>openSessionStatus(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
-      'settings':settings,'command':commandPalette,'close-modal':()=>closeModal(),
+      'settings':settings,'settings-section':()=>renderSettingsSection(target.dataset.section),'reset-reading':resetReadingPreferences,'show-shortcuts':showShortcuts,'command':commandPalette,'close-modal':()=>closeModal(),
       'open-navigation':()=>{$('.shell')?.classList.add('navigation-open');$('#session-search')?.focus();},
       'close-navigation':()=>$('.shell')?.classList.remove('navigation-open'),
       'toggle-navigation':()=>{saveDraft();state.navigationCollapsed=!state.navigationCollapsed;state.focusRestore=null;saveLayout();renderLayout();},
@@ -1340,7 +1440,7 @@ function exAgentApp() {
       'toggle-inspector':()=>{state.focusRestore=null;if(isMobile()){state.tab=['activity','results','changes'].includes(state.tab)?'conversation':'activity';setRoute(state.selectedId,state.tab);}else state.inspector=!state.inspector;saveLayout();renderLayout();renderInspector();},
       'inspector-tab':()=>{state.inspectorTab=target.dataset.tab;if(isMobile()&&['activity','results','changes'].includes(state.inspectorTab)){state.tab=state.inspectorTab;setRoute(state.selectedId,state.tab);}renderInspector();renderLayout();},
       'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){$('.shell')?.classList.add('navigation-open');return;}state.tab=tab;if(tab!=='conversation')state.inspectorTab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();},
-      'suggestion':()=>{const kind=target.dataset.kind;state.drafts[state.selectedId??'@new']=t(kind+'Prompt');if($('#prompt'))$('#prompt').value=currentDraft();saveDraft();if(!state.selectedId)storeComposerContext(availableContext(kind==='code'?'coding':kind==='office'?'office':'basic',state.composerContext??rememberedContext).config);renderComposer();resizeComposer();$('#prompt')?.focus();},
+      'suggestion':()=>applySuggestion(target.dataset.kind),
       'review':reviewAction,'approve':()=>executeAction('approve'),'deny':()=>executeAction('deny'),
       'stop':()=>confirmControl('cancel'),'resume':()=>confirmControl('resume'),'execute-control':()=>executeAction(state.modalContext?.action),
       'check-receipt':checkReceipt,'refresh':refresh,'reload-history':()=>{saveReadingPosition();state.pendingReading=state.readingPositions.get(state.selectedId)??null;state.historyHasMore=true;state.selectionEpoch++;state.syncing=false;state.eventError=false;state.events=[];state.cursor=0;state.historyLimited=false;syncSession(true);},
@@ -1365,8 +1465,11 @@ function exAgentApp() {
     try{const result=handlers[action]?.();if(result?.catch)result.catch(error=>{if(error.code!=='stale_context')notify(failureText(error));});}catch(error){notify(failureText(error));}
   });
   document.addEventListener('keydown',event=>{
-    if(event.isComposing)return;
-    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&!event.isComposing&&state.authenticated){event.preventDefault();if(modal.open)closeModal();else commandPalette();}
+    if(event.isComposing||event.keyCode===229||event.repeat||event.defaultPrevented)return;
+    const modifier=(event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey;
+    if(modifier&&event.key.toLowerCase()==='k'&&state.authenticated){event.preventDefault();if(modal.open&&modal.dataset.kind==='command')closeModal();else commandPalette();return;}
+    if(modifier&&event.key===','&&state.authenticated){event.preventDefault();if(modal.open&&modal.dataset.kind==='settings')closeModal();else settings();return;}
+    if(modifier&&event.key==='/'&&state.authenticated){event.preventDefault();if(modal.open&&modal.dataset.kind==='shortcuts')closeModal();else showShortcuts();return;}
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='f'&&!event.altKey&&state.authenticated&&state.selectedId&&!modal.open){event.preventDefault();openFind();}
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='g'&&state.find.open&&!modal.open){event.preventDefault();moveFind(event.shiftKey?-1:1);}
     if(event.key==='Escape'&&!modal.open){if(state.find.open)closeFind();else $('.shell')?.classList.remove('navigation-open');}
@@ -1381,7 +1484,7 @@ function exAgentApp() {
     else{state.tab=route.view;renderLayout();renderInspector();}
   }
   window.addEventListener('hashchange',onHistory);window.addEventListener('popstate',onHistory);
-  window.addEventListener('resize',()=>{renderLayout();renderInspector();resizeComposer();positionContextPopover();});
+  window.addEventListener('resize',()=>{renderLayout();renderInspector();resizeComposer();positionContextPopover();$('#settings-tabs')?.setAttribute('aria-orientation',isMobile()?'horizontal':'vertical');});
   window.visualViewport?.addEventListener('resize',positionContextPopover);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.authenticated)refresh();});
   window.addEventListener('online',()=>{if(state.authenticated)refresh();});

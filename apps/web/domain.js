@@ -405,3 +405,31 @@ export function isPreAdmissionRefusal(error) {
   };
   return Boolean(error && typeof error.code==='string' && allowed[error.status]?.includes(error.code));
 }
+
+export function normalizeInteractionPreferences(raw) {
+  const defaults = { sendMode: 'modifier', chatFontSize: 14, codeFontSize: 12 };
+  try {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+    const ownValue = key => {
+      const descriptor = Object.getOwnPropertyDescriptor(raw, key);
+      return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+    };
+    const sendMode = ownValue('sendMode');
+    const chatFontSize = ownValue('chatFontSize');
+    const codeFontSize = ownValue('codeFontSize');
+    return {
+      sendMode: ['modifier', 'enter'].includes(sendMode) ? sendMode : defaults.sendMode,
+      chatFontSize: [14, 16, 18].includes(chatFontSize) ? chatFontSize : defaults.chatFontSize,
+      codeFontSize: [12, 14, 16].includes(codeFontSize) ? codeFontSize : defaults.codeFontSize,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function shouldSubmitComposer(event, mode) {
+  return Boolean(event && event.key === 'Enter' && !event.defaultPrevented
+    && !event.isComposing && event.keyCode !== 229 && !event.repeat
+    && !event.altKey && !event.shiftKey
+    && (mode === 'enter' || event.metaKey === true || event.ctrlKey === true));
+}

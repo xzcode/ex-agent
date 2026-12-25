@@ -21,6 +21,8 @@ REQUIRED_BROWSER_CASES = {
     "environment-group-navigation", "current-run-changes",
     "conversation-reading-and-find", "tool-output-and-prompt-reuse",
     "composer-action-navigation",
+    "composer-preferences-and-draft-safety", "settings-and-shortcut-discovery",
+    "reading-preferences-and-layout",
 }
 
 

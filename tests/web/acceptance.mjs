@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
   const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
@@ -39,7 +39,7 @@ async function main() {
   const streamPrompt='Read '+followupFile+' and continue the review with incremental text.\nPreserve this complete follow-up prompt.';
   const readingContent=Array.from({length:180},(_,index)=>String(index+1).padStart(3,'0')+' '+readingNeedle+' · 中文 <notes> & "quotes" '+('read-only evidence '+index+' ').repeat(7)).join('\r\n')+'\r\nEND_OF_COMPLETE_TOOL_OUTPUT\r\n';
   const followupContent='This is a separate real file read after the first review.\n';
-  const readingAnswer=Array.from({length:48},(_,index)=>'Review paragraph '+(index+1)+'. '+readingNeedle+' remains available for checking the earlier evidence. The real file read completed before this model reply; keep this paragraph visible while later events arrive.').join('\n\n');
+  const readingAnswer=Array.from({length:48},(_,index)=>'Review paragraph '+(index+1)+'. '+readingNeedle+' remains available for checking the earlier evidence. The real file read completed before this model reply; keep this paragraph visible while later events arrive.').join('\n\n')+'\n\n```js\nconst readingEvidence = "'+readingNeedle+'";\n```';
   const streamLead='STREAM_STARTED: the subsequent file read has completed.\n\n';
   const streamParts=['STREAM_DELTA_ONE: an additional paragraph arrived through the real model SSE connection.\n\n','STREAM_DELTA_TWO: another paragraph arrived while the reader was inspecting the previous tool output.\n\n'];
   const streamEnd='STREAM_FINISHED: the current response is complete.';
@@ -208,8 +208,17 @@ async function main() {
     assert.equal(bytes.subarray(1,4).toString(),'PNG');
     report.screenshots.push({path:'screenshots/'+file,file,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),language,theme,original:true});
   }
-  async function preferences(page,language,theme) {
+  async function openSettings(page,section='general') {
     await page.getByTestId('settings').click();
+    assert.equal(await page.locator('#modal').getAttribute('data-kind'),'settings');
+    await byAttribute(page,'settings-tab','data-section',section).click();
+  }
+  async function closeModal(page) {
+    await page.locator('#modal .modal-header [data-action="close-modal"]').click();
+    await page.locator('#modal').waitFor({state:'hidden'});
+  }
+  async function preferences(page,language,theme) {
+    await openSettings(page);
     await page.locator('[data-action="set-language"][data-language="'+language+'"]').click();
     await page.locator('[data-action="set-theme"][data-theme="'+theme+'"]').click();
     await page.locator('#modal .modal-header [data-action="close-modal"]').click();
@@ -231,10 +240,12 @@ async function main() {
     await locator.scrollIntoViewIfNeeded();
     const geometry=await locator.evaluate(node=>{
       const box=node.getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
-      return {left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,hit:hit===node||node.contains(hit)};
+      const pane=node.closest('.settings-pane,.shortcuts-results')?.getBoundingClientRect();
+      return {left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,hit:hit===node||node.contains(hit),withinPane:!pane||(box.top>=pane.top-1&&box.bottom<=pane.bottom+1&&box.left>=pane.left-1&&box.right<=pane.right+1)};
     });
     assert.ok(geometry.width>0&&geometry.height>0&&geometry.left>=-1&&geometry.right<=geometry.viewportWidth+1&&geometry.top>=0&&geometry.bottom<=geometry.viewportHeight+1,label+' is outside the usable viewport');
     assert.equal(geometry.hit,true,label+' is obscured by another control');
+    assert.equal(geometry.withinPane,true,label+' is clipped by its scrolling pane');
   }
   try {
     await fs.writeFile(path.join(workspace,readingFile),readingContent,{mode:0o600});
@@ -318,7 +329,6 @@ async function main() {
         await desktop.getByTestId('composer-picker-search').fill('mock');
         await choice(desktop,'mock').waitFor({state:'visible'});
         assert.equal(observed.requests.length,0,'Opening inline configuration must not create or run a session');
-        await screenshot(desktop,'ex-agent-desktop-inline-picker-en-light.png','en','light');
         await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
         assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain','Closing inline configuration lost the new-task draft');
         assert.equal(observed.requests.length,0);
@@ -615,7 +625,6 @@ async function main() {
       await mobile.getByTestId('mobile-sessions').click();
       for(const id of [mainSession,codingSession])await pinnedRow(mobile,id).waitFor({state:'visible'});
       await assertLayout(mobile);
-      await screenshot(mobile,'ex-agent-mobile-pinned-sessions-zh-light.png','zh','light');
       await statusAction(mobile,mainSession).click();
       await mobile.waitForFunction(id=>{
         const route=new URLSearchParams(location.hash.slice(1));return route.get('session')===id&&route.get('view')==='results';
@@ -838,7 +847,10 @@ async function main() {
       assert.equal(first.report.final_answer,readingAnswer);
       const initialHistory=await eventHistory(context,readingSession);
       assert.ok(initialHistory.events.filter(item=>item.event.kind==='model'&&item.event.event?.kind==='text_delta').length>=600,'The reading fixture did not exercise actual event pagination');
-      await desktop.waitForFunction(text=>document.querySelector('#transcript')?.textContent.includes(text),readingAnswer.slice(-160));
+      // Markdown fences are syntax, so wait for the rendered prose and code.
+      await desktop.waitForFunction(({paragraph,code})=>[...document.querySelectorAll('#transcript > .message.assistant')].some(node=>
+        node.querySelector('.message-body')?.textContent.includes(paragraph)&&[...node.querySelectorAll('.code-block code')].some(block=>block.textContent===code)
+      ),{paragraph:'Review paragraph 48. '+readingNeedle,code:'const readingEvidence = "'+readingNeedle+'";'});
       readingPeer=await createConversation(desktop);
       await prompt(desktop,readingPeer,foreignNeedle+' belongs only to this other conversation.');
       const peerDraft='Keep this independent draft for the other conversation.';
@@ -1054,10 +1066,6 @@ async function main() {
           await assertLayout(mobile,{composer:true});
           await mobile.getByTestId('composer-actions').click();
           for(const command of ['find-conversation','show-results','show-activity','show-changes','command'])await assertReachable(mobile,quick(mobile,command),'Phone action '+command);
-          if(viewport.height===448){
-            await quick(mobile,'new-draft').scrollIntoViewIfNeeded();
-            await screenshot(mobile,'ex-agent-mobile-short-actions-en-dark.png','en','dark');
-          }
           await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
           assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft,'Cancelling task actions lost the phone draft');
         }
@@ -1091,6 +1099,246 @@ async function main() {
         assert.deepEqual(history.filter(item=>item.event.kind==='tool_finished').map(item=>item.event.result.name),['add','multiply']);
         assert.equal(phoneObserved.requests.length,0);
         await mobile.setViewportSize({width:390,height:844});await preferences(mobile,'zh','light');
+      }finally{observed.stop();phoneObserved.stop();}
+    });
+    await run('composer-preferences-and-draft-safety',async()=>{
+      await preferences(desktop,'en','light');
+      const id=await createConversation(desktop);
+      await openSettings(desktop);
+      assert.equal(await desktop.getByTestId('send-mode').inputValue(),'modifier','The default sending gesture changed');
+      await closeModal(desktop);
+      const observed=observePosts(desktop);
+      const readDraft=()=>desktop.getByTestId('prompt').evaluate(node=>({value:node.value,start:node.selectionStart,end:node.selectionEnd,direction:node.selectionDirection,scrollTop:node.scrollTop}));
+      const assertDraft=async(expected,label)=>{
+        const actual=await readDraft();
+        assert.deepEqual({value:actual.value,start:actual.start,end:actual.end,direction:actual.direction},{value:expected.value,start:expected.start,end:expected.end,direction:expected.direction},label+' changed the draft or selection');
+        assert.ok(Math.abs(actual.scrollTop-expected.scrollTop)<=1,label+' changed the textarea scroll position');
+      };
+      const guardSending=async mode=>{
+        const count=observed.requests.length;
+        for(const guard of [{isComposing:true},{keyCode:229},{repeat:true},{altKey:true},{shiftKey:true},{prevented:true}]){
+          await desktop.getByTestId('prompt').evaluate((node,{mode,guard})=>{
+            const event=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true,ctrlKey:mode==='modifier',...guard});
+            if(guard.prevented)event.preventDefault();
+            node.dispatchEvent(event);
+          },{mode,guard});
+          assert.equal(await desktop.getByTestId('prompt').isEnabled(),true,'A guarded Enter disabled the composer');
+        }
+        await desktop.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(observed.requests.length,count,'Composition, repeated or modified Enter submitted a task');
+      };
+      const sendOnce=async(gesture,expected,count)=>{
+        const before=(await api(context,'/api/v1/sessions/'+id)).value;
+        await desktop.getByTestId('prompt').press(gesture);
+        const completed=(await poll(()=>api(context,'/api/v1/sessions/'+id),result=>result.status===200&&result.value.state==='completed'&&result.value.cleanup_confirmed&&result.value.request_id!==before.request_id,'The sending gesture did not complete one real task')).value;
+        await renderedTerminal(desktop,id,expected);
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'The real task receipt left the composer disabled');
+        assert.equal(observed.requests.length,count,'One sending gesture submitted more than one mutation');
+        const request=observed.requests.at(-1);
+        assert.equal(request.path,'/api/v1/sessions/'+id+'/runs');assert.equal(request.body.prompt,expected);assert.equal(request.body.request_id,completed.request_id);
+        const receipt=await api(context,'/api/v1/sessions/'+id+'/requests/'+completed.request_id);
+        assert.equal(receipt.status,200);assert.equal(receipt.value.admitted,true);assert.equal(receipt.value.session_id,id);assert.equal(receipt.value.request_id,completed.request_id);assert.equal(receipt.value.prompt,expected);
+        return completed.request_id;
+      };
+      try{
+        await draftHome(desktop);
+        const homeDraft='Keep the original English line.\n保留这段中文草稿。\nThe final line stays editable.';
+        await desktop.getByTestId('prompt').fill(homeDraft);
+        await desktop.locator('[data-action="suggestion"]').first().click();
+        const appended=await desktop.getByTestId('prompt').inputValue();
+        assert.ok(appended.startsWith(homeDraft+'\n\n')&&appended.length>homeDraft.length+2,'A home suggestion replaced or failed to append to the existing multiline draft');
+        await selectConversation(desktop,id);await desktop.getByTestId('prompt').fill('Independent conversation draft.');
+        await draftHome(desktop);assert.equal(await desktop.getByTestId('prompt').inputValue(),appended,'Changing conversations lost the home draft');
+        await selectConversation(desktop,id);assert.equal(await desktop.getByTestId('prompt').inputValue(),'Independent conversation draft.');
+        assert.equal(observed.requests.length,0,'Appending a suggestion or switching drafts created or ran a session');
+
+        const longDraft=Array.from({length:100},(_,index)=>'Draft '+index+' · 中文 English — preserve selection and scroll.').join('\n');
+        await desktop.getByTestId('prompt').fill(longDraft);
+        const saved=await desktop.getByTestId('prompt').evaluate(node=>{
+          node.setSelectionRange(1210,1290,'backward');node.scrollTop=Math.min(260,node.scrollHeight-node.clientHeight);
+          return {value:node.value,start:node.selectionStart,end:node.selectionEnd,direction:node.selectionDirection,scrollTop:node.scrollTop};
+        });
+        assert.ok(saved.scrollTop>0,'The draft fixture did not exercise textarea scrolling');
+        await openSettings(desktop);
+        await desktop.getByTestId('send-mode').selectOption('enter');await assertDraft(saved,'Changing the send preference');
+        await desktop.locator('[data-action="set-theme"][data-theme="dark"]').click();await assertDraft(saved,'Changing the theme');
+        await desktop.locator('[data-action="set-language"][data-language="zh"]').click();await assertDraft(saved,'Changing the language');
+        await desktop.locator('[data-action="set-language"][data-language="en"]').click();
+        await desktop.locator('[data-action="set-theme"][data-theme="light"]').click();
+        await byAttribute(desktop,'settings-tab','data-section','reading').click();
+        await desktop.getByTestId('chat-font-size').selectOption('18');await desktop.getByTestId('code-font-size').selectOption('16');await assertDraft(saved,'Changing reading preferences');
+        await desktop.getByTestId('reset-reading').click();
+        await byAttribute(desktop,'settings-tab','data-section','general').click();await desktop.getByTestId('send-mode').selectOption('modifier');
+        await closeModal(desktop);await assertDraft(saved,'Closing preferences');
+        assert.equal(observed.requests.length,0,'Preferences submitted the unsent draft');
+        await guardSending('modifier');await assertDraft(saved,'Composition and repeat guards');
+
+        await desktop.getByTestId('prompt').fill('/chain');await desktop.getByTestId('prompt').press('End');await desktop.getByTestId('prompt').press('Enter');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain\n','Plain Enter did not insert a newline in modifier mode');
+        assert.equal(observed.requests.length,0);
+        const modifierReceipt=await sendOnce('Control+Enter','/chain\n',1);
+        await openSettings(desktop);await desktop.getByTestId('send-mode').selectOption('enter');await closeModal(desktop);
+        await desktop.getByTestId('prompt').fill('/chain');await desktop.getByTestId('prompt').press('End');await desktop.getByTestId('prompt').press('Shift+Enter');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain\n','Shift+Enter did not insert a newline in enter mode');
+        await guardSending('enter');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'/chain\n','A guarded Enter changed the draft');
+        const enterReceipt=await sendOnce('Enter','/chain\n',2);assert.notEqual(enterReceipt,modifierReceipt);
+        const events=(await eventHistory(context,id)).events;
+        assert.deepEqual(events.filter(item=>item.event.kind==='user_message').map(item=>item.event.text),['/chain\n','/chain\n'],'The two deliberate gestures did not correspond to exactly two actual user messages');
+        assert.equal(observed.requests.filter(request=>/\/(?:approve|deny|cancel|resume)$/.test(request.path)).length,0);
+        await openSettings(desktop);await desktop.getByTestId('send-mode').selectOption('modifier');await closeModal(desktop);
+      }finally{observed.stop();}
+    });
+    await run('settings-and-shortcut-discovery',async()=>{
+      await selectConversation(desktop,readingSession);await preferences(desktop,'en','light');
+      const before=await eventHistory(context,readingSession),observed=observePosts(desktop);
+      const assertFocus=async label=>{
+        const focused=await desktop.evaluate(()=>{
+          const node=document.activeElement,box=node?.getBoundingClientRect();
+          return Boolean(node&&node!==document.body&&node.isConnected&&!node.disabled&&box?.width>0&&box?.height>0&&!node.closest('dialog:not([open])'));
+        });
+        assert.equal(focused,true,label+' did not restore a usable focus target');
+      };
+      try{
+        await desktop.getByTestId('prompt').fill('Keep this draft while discovering settings and shortcuts.');
+        await desktop.getByTestId('prompt').press('Control+,');
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'settings');
+        for(let step=0;step<12&&!await desktop.evaluate(()=>document.activeElement?.matches('[data-testid="settings-tab"]'));step++)await desktop.keyboard.press('Tab');
+        assert.equal(await desktop.evaluate(()=>document.activeElement?.matches('[data-testid="settings-tab"]')),true,'Keyboard focus could not enter the settings tabs');
+        for(const [key,section] of [['Home','general'],['ArrowDown','reading'],['ArrowRight','models'],['End','about'],['ArrowLeft','models'],['ArrowUp','reading'],['Home','general']]){
+          await desktop.keyboard.press(key);
+          const tab=byAttribute(desktop,'settings-tab','data-section',section);
+          assert.equal(await tab.getAttribute('aria-selected'),'true','The settings tab did not activate after '+key);
+          assert.equal(await tab.evaluate(node=>document.activeElement===node),true,'The settings tab lost keyboard focus after '+key);
+        }
+        await desktop.keyboard.press('Enter');assert.equal(await byAttribute(desktop,'settings-tab','data-section','general').getAttribute('aria-selected'),'true');
+        await desktop.keyboard.press('Control+k');
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'command','One command shortcut did not switch directly from settings');
+        const command=desktop.locator('#command-search');await command.fill('');
+        const options=desktop.locator('#command-list [role="option"]'),count=await options.count();assert.ok(count>2);
+        await command.press('End');assert.equal(await command.getAttribute('aria-activedescendant'),await options.last().getAttribute('id'));
+        await command.press('Home');assert.equal(await command.getAttribute('aria-activedescendant'),await options.first().getAttribute('id'));
+        await command.fill('keyboard search');await command.press('Shift+Home');
+        assert.equal(await command.evaluate(node=>node.selectionEnd-node.selectionStart),'keyboard search'.length,'Shift+Home no longer selects command search text');
+        await command.press('Shift+End');assert.equal(await command.evaluate(node=>node.selectionStart),await command.evaluate(node=>node.selectionEnd),'Shift+End no longer extends the text selection to the end');
+        await command.fill('');
+        const selected=selectedSession(desktop);
+        for(const guard of [{isComposing:true},{keyCode:229},{repeat:true}]){
+          await command.evaluate((node,guard)=>node.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...guard})),guard);
+          assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'command','An IME/repeat Enter executed a command');
+          assert.equal(selectedSession(desktop),selected);
+        }
+        await command.press('Control+k');await desktop.locator('#modal').waitFor({state:'hidden'});await assertFocus('Closing the command palette');
+
+        const tool=desktop.locator('#transcript > .tool-card').first();if(!(await tool.evaluate(node=>node.open)))await tool.locator('summary').click();
+        await tool.locator('[data-action="open-tool-part"][data-part="output"]').click();
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'tool-output');
+        await desktop.getByTestId('text-preview').press('Control+k');
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'command','One command shortcut did not switch directly from full text');
+        await desktop.locator('#command-search').press('Escape');await desktop.locator('#modal').waitFor({state:'hidden'});await assertFocus('Leaving a modal-to-command transition');
+
+        await desktop.keyboard.press('Control+/');
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'shortcuts');
+        const search=desktop.getByTestId('shortcut-search'),rows=desktop.getByTestId('shortcut-row');
+        await search.waitFor({state:'visible'});const total=await rows.count();assert.ok(total>=5,'The shortcut help is missing discoverable actions');
+        const action=await rows.first().locator('strong').innerText();assert.ok(action.trim());
+        await search.fill(action);assert.ok(await rows.count()>0);assert.ok((await rows.allTextContents()).some(text=>text.includes(action)),'Shortcut search did not match the action name');
+        for(const key of ['Enter','Ctrl']){
+          await search.fill(key);assert.ok(await rows.count()>0&&await rows.count()<=total,'Shortcut search did not match the key name '+key);
+        }
+        await search.fill('NO_SHORTCUT_MATCH_73051');assert.equal(await rows.count(),0);
+        await desktop.getByTestId('shortcut-empty').waitFor({state:'visible'});assert.ok((await desktop.getByTestId('shortcut-empty').innerText()).trim().length>0,'The empty shortcut search has no visible feedback');
+        await search.fill('');assert.equal(await rows.count(),total);
+        await search.press('Tab');assert.equal(await desktop.evaluate(()=>document.activeElement?.id),'shortcut-results','Shortcut results cannot receive keyboard focus');
+        await desktop.keyboard.press('PageDown');await poll(()=>desktop.locator('#shortcut-results').evaluate(node=>node.scrollTop),top=>top>0,'Keyboard scrolling did not reach the lower shortcut groups');
+        await desktop.keyboard.press('Escape');await desktop.locator('#modal').waitFor({state:'hidden'});
+        await desktop.keyboard.press('Control+/');await search.waitFor({state:'visible'});
+        assert.equal(await desktop.locator('#shortcut-results').evaluate(node=>node.scrollTop),0,'Reopening shortcut help did not start at the first group');
+        await screenshot(desktop,'ex-agent-desktop-shortcuts-en-light.png','en','light');
+        await search.press('Escape');await desktop.locator('#modal').waitFor({state:'hidden'});await assertFocus('Closing shortcut help');
+        await openSettings(desktop);await desktop.getByTestId('open-shortcuts').click();
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'shortcuts');await closeModal(desktop);await assertFocus('Closing help opened from settings');
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft while discovering settings and shortcuts.');
+        assert.equal(observed.requests.length,0,'Discovering or navigating shortcuts executed a task or approval');
+        assert.equal((await eventHistory(context,readingSession)).next_cursor,before.next_cursor,'Shortcut discovery changed the real conversation history');
+      }finally{observed.stop();}
+    });
+    await run('reading-preferences-and-layout',async()=>{
+      await selectConversation(desktop,readingSession);await preferences(desktop,'en','light');
+      const observed=observePosts(desktop),phoneObserved=observePosts(mobile),before=await eventHistory(context,readingSession);
+      const font=locator=>locator.evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
+      const assertFonts=async(chat,code)=>{
+        assert.equal(await font(desktop.locator('#transcript .message.assistant .message-body').first()),chat,'The message reading size was not applied');
+        assert.equal(await font(desktop.locator('#transcript .message.assistant .code-block code').first()),code,'The Markdown code size was not applied');
+        assert.equal(await font(desktop.locator('#transcript .tool-output pre').first()),code,'The tool log size was not applied');
+      };
+      try{
+        const composerSize=await font(desktop.getByTestId('prompt'));
+        const anchor=desktop.locator('#transcript > .message.assistant').filter({hasText:'Review paragraph 1.'}).first(),anchorKey=await anchor.getAttribute('data-card-key');assert.ok(anchorKey);
+        await anchor.evaluate(node=>{
+          const box=document.querySelector('#conversation'),rect=node.getBoundingClientRect();
+          box.scrollTop+=rect.top-box.getBoundingClientRect().top+Math.min(1000,rect.height/3);
+        });
+        const visibleCard=()=>desktop.evaluate(()=>{
+          const box=document.querySelector('#conversation').getBoundingClientRect();
+          return [...document.querySelectorAll('#transcript > [data-card-key]')].find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>box.top+2&&rect.top<box.bottom;})?.dataset.cardKey;
+        });
+        assert.equal(await visibleCard(),anchorKey,'The reading fixture did not establish the expected message anchor');
+        await openSettings(desktop,'reading');
+        await desktop.getByTestId('chat-font-size').selectOption('18');await desktop.getByTestId('code-font-size').selectOption('16');
+        assert.equal(await font(desktop.getByTestId('reading-preview')),18);assert.equal(await font(desktop.getByTestId('reading-code-preview')),16);
+        await assertFonts(18,16);assert.equal(await font(desktop.getByTestId('prompt')),composerSize,'Reading preferences scaled the composer input');
+        await screenshot(desktop,'ex-agent-desktop-settings-reading-en-light.png','en','light');
+        await closeModal(desktop);
+        await poll(visibleCard,key=>key===anchorKey,'Changing reading sizes moved away from the current message');
+        if(!(await desktop.locator('#inspector').isVisible()))await desktop.getByTestId('toggle-inspector').click();
+        await desktop.locator('[data-action="inspector-tab"][data-tab="results"]').click();await desktop.getByTestId('current-run-answer').waitFor({state:'visible'});
+        assert.equal(await font(desktop.getByTestId('current-run-answer')),18,'The result body ignored the reading preference');
+        const tool=desktop.locator('#transcript > .tool-card').first();if(!(await tool.evaluate(node=>node.open)))await tool.locator('summary').click();
+        await tool.locator('[data-action="open-tool-part"][data-part="output"]').click();
+        assert.equal(await font(desktop.getByTestId('text-preview')),16,'The full-text reader ignored the code preference');await closeModal(desktop);
+        await selectConversation(desktop,codingSession);if(!(await desktop.locator('#inspector').isVisible()))await desktop.getByTestId('toggle-inspector').click();
+        await desktop.locator('[data-action="inspector-tab"][data-tab="changes"]').click();await desktop.getByTestId('change-diff').waitFor({state:'visible'});
+        assert.equal(await font(desktop.getByTestId('change-diff')),16,'The actual tool-produced diff ignored the code preference');
+        await selectConversation(desktop,readingSession);
+        await openSettings(desktop);await desktop.getByTestId('send-mode').selectOption('enter');await closeModal(desktop);
+        await preferences(desktop,'zh','dark');await preferences(desktop,'en','light');await assertFonts(18,16);
+        await desktop.reload({waitUntil:'domcontentloaded'});
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'Reloading reading preferences left the composer unavailable');
+        await desktop.locator('#transcript .message.assistant .code-block code').first().waitFor({state:'attached'});await assertFonts(18,16);
+        await openSettings(desktop,'reading');assert.equal(await desktop.getByTestId('chat-font-size').inputValue(),'18');assert.equal(await desktop.getByTestId('code-font-size').inputValue(),'16');
+        await desktop.getByTestId('reset-reading').click();assert.equal(await desktop.getByTestId('chat-font-size').inputValue(),'14');assert.equal(await desktop.getByTestId('code-font-size').inputValue(),'12');
+        await byAttribute(desktop,'settings-tab','data-section','general').click();assert.equal(await desktop.getByTestId('send-mode').inputValue(),'enter','Resetting reading sizes changed the send preference');
+        assert.equal(await desktop.locator('[data-action="set-language"][data-language="en"]').getAttribute('aria-pressed'),'true');assert.equal(await desktop.locator('[data-action="set-theme"][data-theme="light"]').getAttribute('aria-pressed'),'true');
+        await desktop.getByTestId('send-mode').selectOption('modifier');await closeModal(desktop);await assertFonts(14,12);
+        assert.equal(await font(desktop.getByTestId('prompt')),composerSize);
+
+        await selectConversation(mobile,readingSession);await mobile.getByTestId('mobile-conversation').click();await preferences(mobile,'zh','light');
+        const phoneDraft='保留手机短屏草稿。\nKeep the phone draft while changing preferences.';
+        for(const viewport of [{width:320,height:568},{width:320,height:448}]){
+          await mobile.setViewportSize(viewport);await mobile.getByTestId('prompt').fill(phoneDraft);
+          const phoneComposerSize=await font(mobile.getByTestId('prompt'));assert.ok(phoneComposerSize>=16,'Phone input text is smaller than 16px');
+          await assertLayout(mobile,{composer:true});await openSettings(mobile);
+          await assertReachable(mobile,mobile.getByTestId('send-mode'),'Short phone send preference');await mobile.getByTestId('send-mode').selectOption('enter');
+          const activeChoice=await mobile.getByTestId('send-mode').evaluate(node=>{const box=node.getBoundingClientRect(),pane=node.closest('.settings-pane').getBoundingClientRect();return {top:box.top,bottom:box.bottom,paneTop:pane.top,paneBottom:pane.bottom};});
+          assert.ok(activeChoice.top>=activeChoice.paneTop-1&&activeChoice.bottom<=activeChoice.paneBottom+1,'Changing the phone send mode clipped its active choice behind the footer');
+          await assertLayout(mobile);if(viewport.height===568)await screenshot(mobile,'ex-agent-mobile-input-preferences-zh-light.png','zh','light');
+          await byAttribute(mobile,'settings-tab','data-section','reading').click();
+          for(const testId of ['chat-font-size','code-font-size','reset-reading'])await assertReachable(mobile,mobile.getByTestId(testId),'Short phone '+testId);
+          await mobile.getByTestId('chat-font-size').selectOption('18');await mobile.getByTestId('code-font-size').selectOption('16');
+          await assertLayout(mobile);assert.equal(await font(mobile.getByTestId('prompt')),phoneComposerSize,'Phone reading sizes scaled the input');
+          await assertReachable(mobile,mobile.locator('#modal .modal-header [data-action="close-modal"]'),'Short phone settings close');await closeModal(mobile);
+          await openSettings(mobile);await assertReachable(mobile,mobile.getByTestId('open-shortcuts'),'Short phone shortcut help');await mobile.getByTestId('open-shortcuts').click();
+          await assertReachable(mobile,mobile.getByTestId('shortcut-search'),'Short phone shortcut search');await mobile.getByTestId('shortcut-search').fill('Enter');
+          assert.ok(await mobile.getByTestId('shortcut-row').count()>0);await assertLayout(mobile);
+          await assertReachable(mobile,mobile.locator('#modal .modal-header [data-action="close-modal"]'),'Short phone help close');await closeModal(mobile);
+          assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);await assertLayout(mobile,{composer:true});
+          await assertReachable(mobile,mobile.getByTestId('send-task'),'Short phone send button');
+        }
+        await mobile.setViewportSize({width:390,height:844});await openSettings(mobile,'reading');await mobile.getByTestId('reset-reading').click();
+        await byAttribute(mobile,'settings-tab','data-section','general').click();await mobile.getByTestId('send-mode').selectOption('modifier');await closeModal(mobile);
+        assert.equal(observed.requests.length,0,'Changing reading or display preferences executed a task/mutation');assert.equal(phoneObserved.requests.length,0);
+        assert.equal((await eventHistory(context,readingSession)).next_cursor,before.next_cursor,'Reading preferences changed the actual event history');
       }finally{observed.stop();phoneObserved.stop();}
     });
     await run('mobile-and-keyboard-layout',async()=>{
@@ -1148,7 +1396,7 @@ async function main() {
       assert.equal(await preview.evaluate(node=>node.selectionEnd-node.selectionStart),markdownText.length);
       await assertLayout(mobile);
       await mobile.locator('#modal .modal-header [data-action="close-modal"]').click();
-      await mobile.getByTestId('settings').click();await mobile.locator('#modal a[href="https://github.com/xzcode/ex-agent"]').click();
+      await openSettings(mobile,'about');await mobile.locator('#modal a[href="https://github.com/xzcode/ex-agent"]').click();
       assert.equal(await mobile.getByTestId('text-preview').inputValue(),'https://github.com/xzcode/ex-agent');
       assert.equal(await mobile.locator('#modal').getAttribute('data-kind'),'external-link');
       assert.equal(mobileContext.pages().length,1,'Native link preview opened an external window');
@@ -1197,6 +1445,7 @@ async function main() {
       }
     });
     assert.deepEqual(pageErrors,[],'Browser reported uncaught JavaScript errors');
+    assert.equal(report.screenshots.length,12,'The acceptance report must contain exactly 12 original screenshots');
     report.result='passed';report.completed_at=new Date().toISOString();
     await writeReport();console.log('PASS all '+report.cases.length+' real-service browser cases; '+report.screenshots.length+' original screenshots');
   } catch(error) {
