@@ -75,6 +75,17 @@ async fn typed_http_idempotency_events_auth_and_restart() {
         worker: None,
     };
     assert_eq!(client.create_session(&request).await.unwrap().state, "idle");
+    let capabilities = client.session_capabilities(id).await.unwrap();
+    assert_eq!(capabilities.status, "loaded");
+    assert_eq!(capabilities.tools.len(), 3);
+    assert!(capabilities.tools.iter().all(|tool| tool.selected));
+    assert!(capabilities.loaded_skills.is_empty());
+    let denied = reqwest::Client::new()
+        .get(format!("{endpoint}v1/sessions/{id}/capabilities"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 401);
     assert!(client
         .create_session(&CreateSession {
             profile: "coding".into(),
@@ -136,7 +147,18 @@ async fn typed_http_idempotency_events_auth_and_restart() {
     handle.await.unwrap().unwrap();
     drop(engine);
     let (engine, client, cancel, handle, _) = server(options).await;
+    let unloaded = client.session_capabilities(id).await.unwrap();
+    assert_eq!(unloaded.status, "unloaded");
+    assert!(unloaded.tools.is_empty());
+    assert_eq!(
+        client.session_capabilities(id).await.unwrap().status,
+        "unloaded"
+    );
     let resumed = client.create_session(&request).await.unwrap();
+    assert_eq!(
+        client.session_capabilities(id).await.unwrap().status,
+        "loaded"
+    );
     assert_eq!(resumed.state, "completed");
     assert!(client.start_run(id, &run).await.unwrap().already_exists);
     assert_eq!(
@@ -316,9 +338,20 @@ mod approval {
         let work = files.0.join("work");
         std::fs::create_dir(&work).unwrap();
         std::fs::write(work.join("AGENTS.md"), "ORIGINAL_API_PROJECT_REFERENCE").unwrap();
+        std::fs::create_dir_all(work.join(".agents/review")).unwrap();
+        std::fs::write(
+            work.join(".agents/skills.toml"),
+            "version=1\n[[skills]]\nid='review'\npath='.agents/review/SKILL.md'\n",
+        )
+        .unwrap();
+        std::fs::write(
+            work.join(".agents/review/SKILL.md"),
+            "PRIVATE_SKILL_FIXTURE_CONTENT",
+        )
+        .unwrap();
         let (endpoint, count, fixture) = fixture().await;
         let config = files.0.join("model.toml");
-        std::fs::write(&config,format!("default_connection=\"fixture\"\n[connections.fixture]\nprovider=\"chat_completions\"\nmodel=\"fixture\"\nunauthenticated=true\n[connections.fixture.http]\nbase_url={endpoint:?}\nallow_insecure_localhost=true\n")).unwrap();
+        std::fs::write(&config,format!("default_connection=\"fixture\"\n[profile]\nkind=\"coding\"\nskills=[\"review\"]\n[connections.fixture]\nprovider=\"chat_completions\"\nmodel=\"fixture\"\nunauthenticated=true\n[connections.fixture.http]\nbase_url={endpoint:?}\nallow_insecure_localhost=true\n")).unwrap();
         let options = EngineOptions {
             state_dir: files.0.join("private"),
             engine_config: Some(config.to_string_lossy().into()),
@@ -336,6 +369,22 @@ mod approval {
             worker: None,
         };
         client.create_session(&request).await.unwrap();
+        let capabilities = client.session_capabilities(&request.id).await.unwrap();
+        assert_eq!(capabilities.status, "loaded");
+        assert_eq!(capabilities.loaded_skills, vec!["review"]);
+        assert_eq!(capabilities.loaded_source_count, 2);
+        let serialized = serde_json::to_string(&capabilities).unwrap();
+        assert!(!serialized.contains("PRIVATE_SKILL_FIXTURE_CONTENT"));
+        assert!(!serialized.contains("SKILL.md"));
+        assert!(client
+            .catalog()
+            .await
+            .unwrap()
+            .capability_config
+            .unwrap()
+            .profiles
+            .iter()
+            .any(|profile| profile.configured_skills == vec!["review"]));
         let run = StartRun {
             request_id: "run1".into(),
             prompt: "Write result.txt".into(),

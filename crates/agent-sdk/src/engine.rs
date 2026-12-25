@@ -428,6 +428,116 @@ impl Engine {
     pub async fn session(self: &Arc<Self>, id: &str) -> Result<SessionView, ApiError> {
         Ok(self.slot(id).await?.lock().await.view.clone())
     }
+    /// Only inspect an already loaded application. Opening this inventory
+    /// must not assemble a session, connect a Worker, read a project file,
+    /// discover remote tools or change execution/approval state.
+    pub async fn session_capabilities(&self, id: &str) -> Result<SessionCapabilities, ApiError> {
+        if !valid_id(id) {
+            return Err(ApiError::invalid("invalid session id"));
+        }
+        let record = self
+            .ledger
+            .load(id)?
+            .ok_or_else(|| ApiError::new(404, "not_found", "session not found"))?;
+        let mut info = SessionCapabilities {
+            session_id: id.into(),
+            status: "unloaded".into(),
+            profile: record.config.profile,
+            worker: record.config.worker,
+            tools: Vec::new(),
+            loaded_skills: Vec::new(),
+            loaded_source_count: 0,
+        };
+        if record.host_digest != self.digest {
+            info.status = "configuration_mismatch".into();
+            return Ok(info);
+        }
+        let slot = self.slots.lock().await.get(id).cloned();
+        if let Some(slot) = slot {
+            let slot = slot.lock().await;
+            info.status = "loaded".into();
+            // The SDK does not expose activate_tools. The application selection
+            // is fixed at assembly, including when its Runtime is executing.
+            info.tools = slot
+                .app
+                .executor
+                .catalog()
+                .into_iter()
+                .map(|tool| {
+                    let selected = slot.app.initial_active.contains(&tool.definition.name);
+                    SessionToolInfo {
+                        name: tool.definition.name,
+                        effect: tool.effect,
+                        parallel_safe: tool.parallel_safe,
+                        selected,
+                    }
+                })
+                .collect();
+            if let Some(plan) = &slot.app.plan {
+                info.loaded_source_count = plan.sources.len();
+                info.loaded_skills = plan
+                    .sources
+                    .iter()
+                    .filter(|source| source.kind == agent_profiles::ReferenceKind::Skill)
+                    .filter_map(|source| source.skill_id.clone())
+                    .collect();
+            }
+        }
+        Ok(info)
+    }
+
+    fn capability_config(&self) -> CapabilityConfig {
+        let mcp_servers = self
+            .config
+            .mcp_servers
+            .values()
+            .map(|server| McpConfigInfo {
+                id: server.server_id.clone(),
+                transport: match &server.transport {
+                    agent_mcp::McpTransportConfig::Stdio { .. } => "stdio",
+                    agent_mcp::McpTransportConfig::Http { .. } => "http",
+                }
+                .into(),
+                // SDK assembly deliberately passes no MCP servers. CLI connection
+                // support does not imply service-side MCP dispatch.
+                service_enabled: false,
+            })
+            .collect();
+        let profiles = self
+            .options
+            .allowed_profiles
+            .iter()
+            .map(|profile| {
+                if profile == "basic" {
+                    return ProfileCapabilityInfo {
+                        profile: profile.clone(),
+                        selected_tools: vec!["add".into(), "multiply".into(), "uppercase".into()],
+                        configured_skills: Vec::new(),
+                        project_instructions: false,
+                    };
+                }
+                let kind = ProfileKind::parse(profile).expect("validated allowed profile");
+                let config = self
+                    .config
+                    .profile
+                    .clone()
+                    .filter(|config| config.kind == kind)
+                    .unwrap_or_else(|| ProfileConfig::new(kind));
+                let plan = agent_profiles::prepare_profile_definition(&config)
+                    .expect("validated host profile");
+                ProfileCapabilityInfo {
+                    profile: profile.clone(),
+                    selected_tools: plan.active_tools,
+                    configured_skills: config.skills,
+                    project_instructions: config.project_instructions,
+                }
+            })
+            .collect();
+        CapabilityConfig {
+            mcp_servers,
+            profiles,
+        }
+    }
     pub fn catalog(&self) -> HostCatalog {
         let connections = self
             .options
@@ -457,6 +567,7 @@ impl Engine {
             workspaces: self.options.allowed_workspaces.clone(),
             workers: self.options.allowed_workers.clone(),
             max_prompt_bytes: self.options.max_prompt_bytes,
+            capability_config: Some(self.capability_config()),
         }
     }
     /// Paginated discovery never assembles every saved runtime or consumes loaded-session slots.

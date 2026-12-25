@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','model-context-usage','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','tool-capability-center','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','model-context-usage','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions and Responses fixtures; synthetic local credential only',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex'),responsesToken=randomBytes(32).toString('hex');
   const responsesRequests=[];
@@ -320,7 +320,7 @@ async function main() {
     assert.match(workerReady.listening,/^127\.0\.0\.1:[1-9]\d*$/);assert.equal(workerReady.worker_id,'browser-worker');
     report.worker_fixture={real_process:true,worker_id:workerReady.worker_id,environment_id:workerReady.environment_id,process_isolation:workerReady.process_isolation};
     const port=await unusedPort();base='http://127.0.0.1:'+port;
-    const modelConfig=`default_connection = "mock"\n[runtime.context]\nwindow_tokens = 4000000\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write","file_diff"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[connections.reason-low]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "low"\n[connections.reason-low.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[connections.reason-high]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "high"\n[connections.reason-high.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
+    const modelConfig=`default_connection = "mock"\n[runtime.context]\nwindow_tokens = 4000000\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write","file_diff"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[connections.reason-low]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "low"\n[connections.reason-low.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[connections.reason-high]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "high"\n[connections.reason-high.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[mcp_servers.inventory]\nserver_id = "inventory"\n[mcp_servers.inventory.transport]\ntype = "http"\nurl = "http://127.0.0.1:${fixturePort}/mcp-private-marker"\nbearer_token_env = "EX_AGENT_MCP_PRIVATE_FIXTURE"\nallow_insecure_loopback = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
     await fs.writeFile(path.join(privateDir,'models.toml'),modelConfig,{mode:0o600});
     const quoted=value=>JSON.stringify(value.replaceAll('\\','/'));
     const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture","reason-low","reason-high"]\nallowed_workspaces = [${quoted(workspacePath)},${quoted(secondWorkspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
@@ -528,6 +528,56 @@ async function main() {
       await desktop.getByTestId('review-action').click();await desktop.getByTestId('deny-action').click();
       await poll(()=>api(context,'/api/v1/sessions/'+denySession),x=>x.status===200&&['cancelled','failed'].includes(x.value.state)&&x.value.cleanup_confirmed,'Denied action did not settle');
       assert.equal(existsSync(path.join(workspace,'denied.txt')),false);
+    });
+    await run('tool-capability-center',async()=>{
+      await preferences(desktop,'en','light');await selectConversation(desktop,codingSession);
+      const catalog=(await api(context,'/api/v1/catalog')).value.capability_config;
+      assert.deepEqual(catalog.mcp_servers,[{id:'inventory',transport:'http',service_enabled:false}]);
+      assert.ok(!JSON.stringify(catalog).includes('mcp-private-marker')&&!JSON.stringify(catalog).includes('EX_AGENT_MCP_PRIVATE_FIXTURE'));
+      const sessionPath='/api/v1/sessions/'+codingSession;
+      const details=await api(context,sessionPath+'/capabilities');
+      assert.equal(details.status,200);assert.equal(details.value.status,'loaded');
+      assert.deepEqual(details.value.tools.map(x=>x.name).sort(),['file_diff','file_read','file_write']);
+      assert.equal(details.value.tools.find(x=>x.name==='file_write').effect,'side_effect');
+      const before=await eventHistory(context,codingSession),observed=observePosts(desktop),phoneObserved=observePosts(mobile);
+      const draft='Keep the draft while inspecting tool capabilities.';
+      try{
+        await desktop.getByTestId('prompt').fill(draft);
+        await openSettings(desktop,'models');await desktop.getByTestId('open-capability-center').click();
+        await desktop.getByTestId('capability-tool-count').waitFor({state:'visible'});
+        assert.equal(await desktop.getByTestId('capability-tool-row').count(),3);
+        await desktop.getByTestId('capability-search').fill('write');
+        assert.equal(await desktop.getByTestId('capability-tool-row').count(),1);
+        await desktop.getByTestId('capability-filter').selectOption('read_only');
+        assert.equal(await desktop.getByTestId('capability-tool-row').count(),0);
+        await desktop.getByTestId('capability-search').fill('');
+        await desktop.getByTestId('capability-filter').selectOption('all');
+        await desktop.getByTestId('capability-tab-mcp').click();
+        assert.match(await desktop.getByTestId('capability-mcp-row').innerText(),/Not enabled by service/);
+        assert.ok(!(await desktop.getByTestId('capability-content').innerText()).includes('mcp-private-marker'));
+        await desktop.getByTestId('capability-tab-skills').click();
+        assert.match(await desktop.getByTestId('capability-content').innerText(),/No Skills loaded/);
+        await desktop.getByTestId('capability-tab-permissions').click();
+        const decisions=before.events.filter(e=>e.event.kind==='authorization_checked');
+        assert.ok(decisions.length>0);
+        await desktop.getByTestId('capability-decision-row').first().waitFor({state:'visible'});
+        assert.equal(await desktop.getByTestId('capability-decision-row').count(),decisions.length);
+        await desktop.getByTestId('capability-tab-tools').click();
+        await screenshot(desktop,'ex-agent-desktop-capabilities-en-light.png','en','light');
+        await closeModal(desktop);
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),draft);
+        await selectConversation(mobile,codingSession);await mobile.getByTestId('mobile-conversation').click();await preferences(mobile,'en','light');
+        await mobile.setViewportSize({width:320,height:568});
+        await openSettings(mobile,'models');
+        await mobile.getByTestId('open-capability-center').click();
+        await mobile.getByTestId('capability-tool-count').waitFor({state:'visible'});
+        await assertReachable(mobile,mobile.getByTestId('capability-tab-mcp'),'Phone MCP inventory');
+        await mobile.getByTestId('capability-tab-mcp').click();
+        await assertReachable(mobile,mobile.locator('#modal .modal-header [data-action="close-modal"]'),'Phone close capability center');
+        await assertLayout(mobile);await closeModal(mobile);await mobile.setViewportSize({width:390,height:844});
+        assert.equal(observed.requests.length,0);assert.equal(phoneObserved.requests.length,0);
+        assert.equal((await eventHistory(context,codingSession)).next_cursor,before.next_cursor,'Inventory mutated session events');
+      }finally{observed.stop();phoneObserved.stop();}
     });
     await run('lost-response-receipt',async()=>{
       for(const mode of ['dropped','malformed-403']){
@@ -1052,7 +1102,7 @@ async function main() {
             assert.ok((await preview.inputValue()).includes('END_OF_COMPLETE_TOOL_OUTPUT'));
             await desktop.locator('[data-action="copy-preview"]').click();
             await poll(()=>desktop.evaluate(()=>navigator.clipboard.readText()),text=>text===exact.output,'Full-text preview copy differs from the real tool output');
-            await screenshot(desktop,'ex-agent-desktop-tool-full-text-en-light.png','en','light');
+            await assertLayout(desktop);
           }
           await desktop.locator('#modal .modal-header [data-action="close-modal"]').click();
         }

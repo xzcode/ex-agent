@@ -126,6 +126,47 @@ pub struct HostCatalog {
     pub workspaces: Vec<String>,
     pub workers: Vec<String>,
     pub max_prompt_bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability_config: Option<CapabilityConfig>,
+}
+
+/// Display-only host configuration. Do not serialize connection endpoints,
+/// commands, environment names, credentials, raw schemas or skill contents.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapabilityConfig {
+    pub mcp_servers: Vec<McpConfigInfo>,
+    pub profiles: Vec<ProfileCapabilityInfo>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct McpConfigInfo {
+    pub id: String,
+    pub transport: String,
+    pub service_enabled: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProfileCapabilityInfo {
+    pub profile: String,
+    pub selected_tools: Vec<String>,
+    pub configured_skills: Vec<String>,
+    pub project_instructions: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionToolInfo {
+    pub name: String,
+    pub effect: agent_protocol::ToolEffect,
+    pub parallel_safe: bool,
+    pub selected: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionCapabilities {
+    pub session_id: String,
+    /// "loaded", "unloaded" or "configuration_mismatch". Never a health probe.
+    pub status: String,
+    pub profile: String,
+    pub worker: Option<String>,
+    pub tools: Vec<SessionToolInfo>,
+    pub loaded_skills: Vec<String>,
+    pub loaded_source_count: usize,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionIndexItem {

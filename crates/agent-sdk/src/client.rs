@@ -146,6 +146,11 @@ impl Client {
         )
         .await
     }
+    pub async fn session_capabilities(&self, id: &str) -> Result<SessionCapabilities, ApiError> {
+        check(id)?;
+        self.request(Method::GET, &format!("v1/sessions/{id}/capabilities"), None)
+            .await
+    }
     pub async fn session_metadata(&self, id: &str) -> Result<SessionMetadata, ApiError> {
         check(id)?;
         self.request(Method::GET, &format!("v1/sessions/{id}/metadata"), None)

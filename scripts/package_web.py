@@ -22,7 +22,7 @@ REQUIRED_BROWSER_CASES = {
     "conversation-reading-and-find", "tool-output-and-prompt-reuse",
     "composer-action-navigation",
     "composer-preferences-and-draft-safety", "settings-and-shortcut-discovery",
-    "reading-preferences-and-layout", "parallel-task-center", "model-context-usage",
+    "reading-preferences-and-layout", "parallel-task-center", "model-context-usage", "tool-capability-center",
 }
 
 

@@ -337,6 +337,9 @@ async fn route(engine: Arc<Engine>, request: Request) -> Result<Value, ApiError>
             let (after, limit) = page_query(query, 50)?;
             encode(engine.sessions(&after, limit).await?)
         }
+        ("GET", ["", "v1", "sessions", id, "capabilities"]) => {
+            encode(engine.session_capabilities(id).await?)
+        }
         ("GET", ["", "v1", "sessions", id, "metadata"]) => encode(engine.metadata(id)?),
         ("POST", ["", "v1", "sessions", id, "metadata"]) => {
             encode(engine.update_metadata(id, decode(&request.body)?)?)

@@ -94,6 +94,61 @@ export function projectTaskBoard(entries, options = {}) {
   return {rows: visible, groups: [...groups.values()], counts, filter, environment, workCount: rows.filter(filters.work).length, attentionCount: rows.filter(filters.attention).length};
 }
 
+/** Display-only inventories; neither a discovered tool nor a prior decision is
+ * authority to execute a new action. Unloaded/unsupported is not an empty set.
+ */
+export function capabilityInventory(value, sessionId) {
+  if (!value || value.session_id !== sessionId || !safeId(sessionId)
+    || !['loaded', 'unloaded', 'configuration_mismatch'].includes(value.status)
+    || !['basic', 'coding', 'office'].includes(value.profile)
+    || !Array.isArray(value.tools) || !Array.isArray(value.loaded_skills)
+    || !Number.isSafeInteger(value.loaded_source_count) || value.loaded_source_count < 0) return null;
+  const names = new Set();
+  const tools = [];
+  for (const tool of value.tools) {
+    if (typeof tool?.name !== 'string' || !tool.name || names.has(tool.name)
+      || !['pure','read_only','side_effect'].includes(tool.effect)
+      || typeof tool.parallel_safe !== 'boolean' || typeof tool.selected !== 'boolean') return null;
+    names.add(tool.name); tools.push({name:tool.name,effect:tool.effect,parallelSafe:tool.parallel_safe,selected:tool.selected});
+  }
+  if (value.loaded_skills.some(id => typeof id !== 'string' || !id)
+    || new Set(value.loaded_skills).size !== value.loaded_skills.length
+    || value.loaded_source_count < value.loaded_skills.length
+    || (value.status !== 'loaded' && (tools.length || value.loaded_skills.length || value.loaded_source_count))) return null;
+  return {status:value.status,profile:value.profile,worker:typeof value.worker==='string'?value.worker:null,tools,skills:[...value.loaded_skills],sourceCount:value.loaded_source_count};
+}
+export function capabilityConfig(value) {
+  if (!value || !Array.isArray(value.mcp_servers) || !Array.isArray(value.profiles)) return null;
+  const serverIds=new Set(),profileIds=new Set();
+  const mcp=[];
+  for(const server of value.mcp_servers){
+    if(!safeId(server?.id)||serverIds.has(server.id)||!['http','stdio'].includes(server.transport)||typeof server.service_enabled!=='boolean')return null;
+    serverIds.add(server.id);mcp.push({id:server.id,transport:server.transport,enabled:server.service_enabled});
+  }
+  const profiles=[];
+  for(const profile of value.profiles){
+    if(!['basic','coding','office'].includes(profile?.profile)||profileIds.has(profile.profile)||!Array.isArray(profile.selected_tools)||!Array.isArray(profile.configured_skills)||typeof profile.project_instructions!=='boolean'
+      || [...profile.selected_tools,...profile.configured_skills].some(name=>typeof name!=='string'||!name))return null;
+    profileIds.add(profile.profile);profiles.push({id:profile.profile,tools:[...profile.selected_tools],skills:[...profile.configured_skills],projectInstructions:profile.project_instructions});
+  }
+  return {mcp,profiles};
+}
+export function filterCapabilityTools(inventory, query='', filter='all') {
+  const needle=typeof query==='string'?query.trim().toLocaleLowerCase():'';
+  return (inventory?.tools??[]).filter(tool=>(filter==='all'||tool.effect===filter||filter==='selected'&&tool.selected)
+    && (!needle||tool.name.toLocaleLowerCase().includes(needle)));
+}
+export function projectAuthorizationHistory(projection) {
+  if (!projection?.runId) return [];
+  const names=new Map(projection.tools.map(tool=>[tool.callId,tool.name]));
+  return projection.events.filter(item=>item.event.kind==='authorization_checked'
+    && ['allowed','denied','approval_required'].includes(item.event.authorization?.status)
+    && typeof item.event.call_id==='string').map(item=>({
+      sequence:item.sequence,callId:item.event.call_id,name:names.get(item.event.call_id)??item.event.call_id,
+      status:item.event.authorization.status,step:item.step,attempt:item.attempt,
+    })).reverse();
+}
+
 export function validateEventPage(page, sessionId, cursor) {
   if (!page || !Array.isArray(page.events) || typeof page.has_more !== 'boolean' || !Number.isSafeInteger(page.next_cursor)) throw new Error('invalid_event_page');
   let next = cursor;

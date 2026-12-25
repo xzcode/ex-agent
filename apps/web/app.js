@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, projectRunUsage, configuredReasoningEffort, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, capabilityConfig, capabilityInventory, filterCapabilityTools, projectAuthorizationHistory, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, projectRunUsage, configuredReasoningEffort, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -951,8 +951,90 @@ function exAgentApp() {
     if(context?.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch){closeModal(false);return;}
     setHtml($('#run-usage-modal-content'),usageHtml(currentProjection()));
   }
+  function showCapabilityCenter() {
+    if(!state.authenticated||!state.catalog)return;
+    saveDraft();
+    const context={id:state.selectedId,auth:state.authEpoch,selection:state.selectionEpoch,tab:state.selectedId?'tools':'mcp',query:'',filter:'all',loading:false,error:'',inventory:null};
+    const body='<p class="small muted capability-scope">'+label('capabilityScope')+'</p><div class="capability-tabs" role="group" aria-label="'+label('capabilityCenter')+'">'+['tools','skills','mcp','permissions'].map(tab=>'<button type="button" data-action="capability-tab" data-testid="capability-tab-'+tab+'" data-tab="'+tab+'" aria-pressed="false">'+label('capability_'+tab)+'</button>').join('')+'</div><div id="capability-filter-row" class="capability-filters"><div class="field"><label for="capability-search">'+label('capabilitySearch')+'</label><input id="capability-search" data-testid="capability-search" type="search" autocomplete="off"></div><div class="field"><label for="capability-filter">'+label('capabilityEffect')+'</label><select id="capability-filter" data-testid="capability-filter">'+['all','selected','pure','read_only','side_effect'].map(filter=>'<option value="'+filter+'">'+label(filter==='all'?'all':filter==='selected'?'capabilitySelected':'effect_'+filter)+'</option>').join('')+'</select></div></div><div id="capability-content" data-testid="capability-content"></div>';
+    showModal('capability-center',t('capabilityCenter'),body,{footer:button('refresh-capabilities','refreshState',{icon:'refresh',testId:'refresh-capabilities'})+button('close-modal','close'),focus:'.modal-header [data-action="close-modal"]',context});
+    modal.classList.add('capability-modal');
+    $('#capability-search').addEventListener('input',event=>{if(state.modalContext===context){context.query=event.target.value;renderCapabilityCenter();}});
+    $('#capability-filter').addEventListener('change',event=>{if(state.modalContext===context){context.filter=event.target.value;renderCapabilityCenter();}});
+    renderCapabilityCenter();
+    if(context.id)refreshCapabilities();
+  }
+  function ownsCapabilities(context) {
+    return modal.open&&modal.dataset.kind==='capability-center'&&state.modalContext===context&&context?.auth===state.authEpoch&&context.selection===state.selectionEpoch&&context.id===state.selectedId;
+  }
+  async function refreshCapabilities() {
+    const context=state.modalContext;
+    if(!ownsCapabilities(context)||!context.id||context.loading)return;
+    context.loading=true;context.error='';context.inventory=null;renderCapabilityCenter();
+    try{
+      const value=await request('/api/v1/sessions/'+context.id+'/capabilities');
+      if(!ownsCapabilities(context))return;
+      context.inventory=capabilityInventory(value,context.id);
+      if(!context.inventory)throw new RequestError('invalid_response',t('invalidResponse'));
+    }catch(error){
+      if(ownsCapabilities(context)&&error.code!=='stale_context')context.error=error.status===404?t('capabilityUnavailable'):failureText(error);
+    }finally{
+      if(ownsCapabilities(context)){context.loading=false;renderCapabilityCenter();}
+    }
+  }
+  function renderCapabilityCenter(){
+    const context=state.modalContext;
+    if(!ownsCapabilities(context))return;
+    const configured=capabilityConfig(state.catalog?.capability_config),inventory=context.inventory,tab=context.tab;
+    for(const node of modal.querySelectorAll('[data-action="capability-tab"]'))node.setAttribute('aria-pressed',String(node.dataset.tab===tab));
+    $('#capability-filter-row').hidden=tab!=='tools';
+    $('[data-testid="refresh-capabilities"]').hidden=!context.id;
+    $('[data-testid="refresh-capabilities"]').disabled=context.loading;
+    const notice=message=>'<p class="small muted capability-notice">'+label(message)+'</p>';
+    const textRow=(title,description,extra='',testId='')=>'<div class="capability-row"'+(testId?' data-testid="'+testId+'"':'')+'><div><strong>'+h(title)+'</strong><small>'+h(description)+'</small></div>'+extra+'</div>';
+    const tag=text=>'<span class="pill capability-tag">'+h(text)+'</span>';
+    const profile=inventory?.profile??entry()?.config?.profile;
+    const profileConfig=configured?.profiles.find(item=>item.id===profile);
+    let html='';
+    if(tab==='mcp'){
+      html='<h3>'+label('capabilityMcpConfigured')+'</h3>'+notice('capabilityMcpScope');
+      if(!configured)html+=notice('capabilityUnavailable');
+      else if(!configured.mcp.length)html+=notice('capabilityNoMcp');
+      else html+=configured.mcp.map(server=>textRow(server.id,server.transport.toUpperCase(),tag(t(server.enabled?'capabilityMcpEnabled':'capabilityMcpDisabled')),'capability-mcp-row')).join('');
+    }else if(tab==='permissions'){
+      const projection=currentProjection(),decisions=projectAuthorizationHistory(projection);
+      html='<h3>'+label('capabilityPermissionHistory')+'</h3>'+notice('capabilityPermissionScope');
+      if(!context.id)html+=notice('capabilitySelectSession');
+      else if(!decisions.length)html+=notice('capabilityNoDecisions');
+      else html+='<p class="small muted">'+h(t('capabilityDecisionCount',{count:decisions.length}))+'</p>'+decisions.slice(0,100).map(decision=>textRow(decision.name,'#'+decision.sequence+' · step '+decision.step+' · attempt '+decision.attempt,tag(t('authorization_'+decision.status)),'capability-decision-row')).join('');
+    }else{
+      if(!context.id)html+=notice('capabilitySelectSession');
+      else if(context.loading)html+=notice('loading');
+      else if(context.error)html+='<p class="small muted capability-notice" role="status">'+h(context.error)+'</p>';
+      else if(!inventory)html+=notice('capabilityUnavailable');
+      else if(inventory.status!=='loaded')html+=notice(inventory.status==='configuration_mismatch'?'capabilityMismatch':'capabilityUnloaded');
+      else if(tab==='tools'){
+        const tools=filterCapabilityTools(inventory,context.query,context.filter);
+        html+='<h3>'+label('capabilitySessionTools')+'</h3>'+notice('capabilityToolScope')+'<p class="small muted" data-testid="capability-tool-count">'+h(t('capabilityToolCount',{shown:tools.length,total:inventory.tools.length}))+'</p>';
+        html+=tools.length?tools.map(tool=>textRow(tool.name,t('effect_'+tool.effect)+' · '+t(tool.parallelSafe?'capabilityParallel':'capabilitySerial'),tag(t(tool.selected?'capabilitySelected':'capabilityNotSelected')),'capability-tool-row')).join(''):notice('capabilityNoMatches');
+      }else{
+        html+='<h3>'+label('capabilityLoadedSkills')+'</h3>'+notice('capabilitySkillScope')+'<p class="small muted">'+h(t('capabilitySourceCount',{count:inventory.sourceCount}))+'</p>';
+        html+=inventory.skills.length?inventory.skills.map(id=>textRow(id,t('capabilitySkillLoaded'),'', 'capability-loaded-skill')).join(''):notice('capabilityNoSkills');
+      }
+      if(tab==='skills'){
+        html+='<h3>'+label('capabilityConfiguredSkills')+'</h3>'+notice('capabilityConfiguredScope');
+        const profiles=context.id?(profileConfig?[profileConfig]:[]):configured?.profiles??[];
+        if(!configured)html+=notice('capabilityUnavailable');
+        else if(!profiles.some(item=>item.skills.length))html+=notice('capabilityNoConfiguredSkills');
+        else html+=profiles.flatMap(item=>item.skills.map(skill=>textRow(skill,t(item.id),tag(t('capabilityConfigured')),'capability-configured-skill'))).join('');
+      }else if(!context.id&&configured){
+        html+='<h3>'+label('capabilityConfiguredTools')+'</h3>'+notice('capabilityConfiguredScope');
+        html+=configured.profiles.map(item=>'<h4>'+label(item.id)+'</h4>'+item.tools.map(name=>textRow(name,t('capabilityConfigured'))).join('')).join('');
+      }
+    }
+    setHtml($('#capability-content'),html);
+  }
   function renderInspector() {
-    renderRunUsage();
+    renderRunUsage();renderCapabilityCenter();
     const target=$('#inspector-content');if(!target)return;
     const openDetails=new Set([...target.querySelectorAll('details[open]')].map(node=>node.dataset.toolId??node.dataset.diagnosticKey));
     const show=html=>{setHtml(target,html);for(const node of target.querySelectorAll('details:not(.change-record)'))if(openDetails.has(node.dataset.toolId??node.dataset.diagnosticKey))node.open=true;};
@@ -1374,7 +1456,7 @@ function exAgentApp() {
     const panel=$('#settings-panel');panel.setAttribute('aria-labelledby','settings-tab-'+section);
     if(section==='general')panel.innerHTML=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section><section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section><div class="preference-row"><div><label for="send-mode">${label('sendMode')}</label><p id="send-mode-help" class="preference-description"></p></div><div class="field"><select id="send-mode" data-testid="send-mode" aria-describedby="send-mode-help">${[['modifier','sendModeModifier'],['enter','sendModeEnter']].map(([value,name])=>`<option value="${value}" ${value===interaction.sendMode?'selected':''}>${label(name)}</option>`).join('')}</select></div></div><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
     else if(section==='reading')panel.innerHTML=`${[['chatFontSize','chat-font-size',[14,16,18]],['codeFontSize','code-font-size',[12,14,16]]].map(([key,id,sizes])=>`<div class="preference-row"><div><label for="${id}">${label(key)}</label></div><div class="field"><select id="${id}" data-testid="${id}">${sizes.map(size=>`<option value="${size}" ${size===interaction[key]?'selected':''}>${h(t('fontPixels',{size}))}</option>`).join('')}</select></div></div>`).join('')}<div class="reading-preview" data-testid="reading-preview"><h3>${label('readingPreview')}</h3><p>${label('readingPreviewBody')}</p></div><pre class="reading-code-preview" data-testid="reading-code-preview"><code>${h('const task = { status: "ready" };\nconsole.log(task.status);')}</code></pre><p class="preference-description">${label('readingScopeHelp')}</p><p>${button('reset-reading','readingDefaults',{testId:'reset-reading'})}</p><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
-    else if(section==='models')panel.innerHTML=`<section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}${configuredReasoningEffort(c)?' · '+h(effortText(c)):''}</small></div></div>`).join('')}</div><p class="preference-description">${label('hostConfiguration')}</p></section>`;
+    else if(section==='models')panel.innerHTML=`<section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}${configuredReasoningEffort(c)?' · '+h(effortText(c)):''}</small></div></div>`).join('')}</div><p class="preference-description">${label('hostConfiguration')}</p><p>${button('capability-center','capabilityCenter',{icon:'tool',testId:'open-capability-center'})}</p></section>`;
     else panel.innerHTML=`<section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="preference-description">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
     panel.scrollTop=0;syncInteractionControls();
     $('#send-mode')?.addEventListener('change',event=>{
@@ -1471,6 +1553,7 @@ function exAgentApp() {
     return [
       {id:'new-draft',label:'newTask',description:'newSessionHint',icon:'plus',enabled:Boolean(state.catalog)},
       {id:'task-board',label:'taskBoard',description:'taskBoardCommandHelp',icon:'activity',enabled:true},
+      {id:'capability-center',label:'capabilityCenter',description:'capabilityCommandHelp',icon:'tool',enabled:Boolean(state.catalog)},
       {id:'find-conversation',label:'findConversation',description:'findActionHelp',icon:'search',enabled:selected},
       {id:'restore-prompt',label:'restorePrompt',description:'restorePromptHelp',icon:'edit',enabled:selected&&!state.historyHasMore&&!state.eventError&&!$('#prompt')?.disabled&&!$('#prompt')?.value&&state.cards.some(card=>card.kind==='user')},
       {id:'show-activity',label:'activity',description:'activityActionHelp',icon:'activity',enabled:selected},
@@ -1498,7 +1581,7 @@ function exAgentApp() {
     if(!modal.open||!['command','composer-actions'].includes(modal.dataset.kind)||!context||context.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch)return;
     if(!quickCommands().some(item=>item.id===id))return;
     closeModal();
-    const actions={'new-draft':newDraft,'task-board':taskBoard,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'run-usage':showRunUsage,'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
+    const actions={'new-draft':newDraft,'task-board':taskBoard,'capability-center':showCapabilityCenter,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'run-usage':showRunUsage,'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
     actions[id]?.();
   }
   async function sessionOptions() {
@@ -1609,6 +1692,7 @@ function exAgentApp() {
       'composer-actions':composerActions,'quick-command':()=>runQuickCommand(target.dataset.command),
       'find-conversation':openFind,'find-prev':()=>moveFind(-1),'find-next':()=>moveFind(1),'close-find':closeFind,
       'pin-session':()=>togglePin(target.dataset.session),'session-status':()=>openSessionStatus(target.dataset.session),
+      'capability-center':showCapabilityCenter,'refresh-capabilities':refreshCapabilities,'capability-tab':()=>{const context=state.modalContext;if(ownsCapabilities(context)&&['tools','skills','mcp','permissions'].includes(target.dataset.tab)){context.tab=target.dataset.tab;renderCapabilityCenter();}},
       'task-board':taskBoard,'refresh-task-board':()=>refreshTaskBoard(false),'more-task-board':()=>refreshTaskBoard(true),'open-board-session':()=>openBoardSession(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
       'settings':settings,'settings-section':()=>renderSettingsSection(target.dataset.section),'reset-reading':resetReadingPreferences,'show-shortcuts':showShortcuts,'command':commandPalette,'close-modal':()=>closeModal(),

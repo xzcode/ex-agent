@@ -895,3 +895,23 @@ button,input,textarea,select,summary{touch-action:manipulation}
 .usage-percent{text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .usage-method{font-family:monospace;overflow-wrap:anywhere}
 @media(max-width:760px){.composer-scope .effort-control{max-width:90px;padding:5px}.composer-scope .usage-control{padding:5px;min-height:32px}.composer-scope .execution-location{min-width:13px}.composer-scope .execution-location>span{display:none}.composer-scope #environment-control{max-width:48%}.run-usage-modal .modal-body{padding:8px 14px 12px}.usage-section{padding:10px}.usage-section .info-row{font-size:12px}}
+
+/* M55: read-only capability center */
+.capability-modal{width:min(640px,calc(100% - 24px))}
+.capability-modal .modal-body{min-height:0;overflow:auto;padding-top:8px}
+.capability-scope,.capability-notice{line-height:1.65;margin:0 0 12px;overflow-wrap:anywhere}
+.capability-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.capability-tabs button{min-height:34px;border:1px solid var(--border);background:var(--surface);border-radius:7px;padding:5px;color:var(--muted);font:inherit;font-size:11px;overflow-wrap:anywhere}
+.capability-tabs button[aria-pressed=true]{background:var(--hover);color:var(--text);font-weight:600;border-color:var(--accent)}
+.capability-filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px;margin-bottom:12px}
+.capability-filters[hidden]{display:none}
+.capability-filters .field{margin:0;min-width:0}
+.capability-filters input,.capability-filters select{width:100%;min-width:0}
+#capability-content h3{font-size:13px;margin:12px 0 8px;font-weight:600}
+#capability-content h4{font-size:11px;margin:12px 0 6px;color:var(--muted)}
+.capability-row{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;margin:5px 0;min-width:0}
+.capability-row>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.capability-row strong{font-size:12px;font-weight:550;overflow-wrap:anywhere}
+.capability-row small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.capability-row .capability-tag{font-size:10px;text-align:center;white-space:normal;max-width:44%;flex-shrink:0}
+@media(max-width:760px){.capability-modal .modal-body{padding:8px 14px 12px}.capability-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.capability-tabs button{min-height:40px}.capability-filters{grid-template-columns:1fr;gap:6px}.capability-row{padding:8px}}
