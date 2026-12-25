@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -237,6 +237,7 @@ function exAgentApp() {
         </div>
         <div class="session-search">${icon('search')}<input id="session-search" type="search" placeholder="${label('searchSessions')}" aria-label="${label('searchSessions')}" autocomplete="off" value="${h(state.query)}"></div>
         <div class="session-heading"><strong>${label('projectsAndChats')}</strong><span id="session-count"></span>${iconButton('environment-menu','projectDisplayOptions','more','data-testid="environment-menu"')}</div>
+        <button type="button" class="task-board-trigger" id="task-board-trigger" data-testid="task-board-trigger" data-action="task-board"></button>
         <div id="session-filters" class="session-filters"></div>
         <div id="session-list" data-testid="session-list" class="sessions-list" aria-live="off"></div>
         <div class="sidebar-bottom"><button type="button" class="button subtle" data-action="settings"><span class="button-label">${icon('settings')}${label('settings')}</span><span class="version">${h(state.version)}</span></button></div>
@@ -320,7 +321,7 @@ function exAgentApp() {
   async function enterWorkspace() {
     state.homeCreate=null;state.createError=null;
     state.readingPositions.clear();resetReader(null);
-    state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.syncing=false;state.busy=false;state.admittedRequests.clear();state.seenCursors.clear();
+    state.authEpoch++;state.connection='checking';state.loadError=null;state.catalog=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.entries=[];state.pageCursor=null;state.hasMore=false;state.loadedPages=0;state.listLoading=false;state.lastListRefresh=0;state.syncing=false;state.busy=false;state.admittedRequests.clear();state.seenCursors.clear();
     renderShell();
     const epoch=state.authEpoch;
     try{
@@ -370,6 +371,7 @@ function exAgentApp() {
     if(!$('#session-list'))return;
     $('#session-count').textContent=t('loadedCount',{count:state.entries.length});
     setHtml($('#session-filters'),['all','active','attention','archived'].map(name=>`<button type="button" class="filter ${state.filter===name?'active':''}" data-action="filter" data-filter="${name}" aria-pressed="${state.filter===name}">${label(name)}<span class="filter-count">${filterSessions(state.entries,state.query,name).length}</span></button>`).join(''));
+    renderTaskBoardTrigger();renderTaskBoard();
     const entries=filterSessions(state.entries,state.query,state.filter);
     const row=item=>{
       const id=item.config.id,pinned=pinnedSessions.has(id),title=sessionTitle(item,t('newSession'));
@@ -400,6 +402,76 @@ function exAgentApp() {
     const empty=`<div class="sidebar-empty"><strong>${label(state.query?'searchEmpty':'emptySessions')}</strong><p>${label(state.query?'searchHint':'emptySessionsBody')}</p></div>`;
     const more=state.hasMore?`<button class="button subtle wide" type="button" data-action="load-more" ${state.listLoading?'disabled':''}>${label(state.listLoading?'loading':'loadMore')}</button>`:'';
     setHtml($('#session-list'),(list||empty)+more+`<p class="small muted session-list-scope">${h(t('loadedScope',{shown:entries.length,loaded:state.entries.length}))}</p>`);
+  }
+  function boardProjection(filter='work',environment=''){
+    return projectTaskBoard(state.entries,{filter,environment,selectedId:state.selectedId,view:state.view,submissions:state.submissions,admitted:state.admittedRequests,uncertain:state.uncertainActions});
+  }
+  function renderTaskBoardTrigger(){
+    const control=$('#task-board-trigger');if(!control)return;
+    const board=boardProjection();
+    setHtml(control,icon('activity')+'<span>'+label('taskBoard')+'</span><strong data-testid="task-board-count">'+board.workCount+'</strong>');
+    control.title=t('taskBoardHint',{count:board.workCount});
+    control.setAttribute('aria-label',control.title);
+  }
+  function taskBoard(){
+    if(!state.authenticated)return;
+    saveDraft();
+    const context={auth:state.authEpoch,filter:'work',environment:'',refreshError:''};
+    showModal('task-board',t('taskBoard'),'<p class="small muted task-board-scope">'+label('taskBoardScope')+'</p><div id="task-board-summary" class="task-board-summary"></div><div class="task-board-filters"><div class="field"><label for="task-board-filter">'+label('taskBoardFilter')+'</label><select id="task-board-filter" data-testid="task-board-filter"></select></div><div class="field"><label for="task-board-environment">'+label('environment')+'</label><select id="task-board-environment" data-testid="task-board-environment"></select></div></div><p id="task-board-freshness" class="small muted" role="status"></p><div id="task-board-list" class="task-board-list" data-testid="task-board-list"></div>',{footer:button('refresh-task-board','refreshState',{icon:'refresh',testId:'refresh-task-board'})+button('more-task-board','loadMore',{testId:'more-task-board'})+button('close-modal','close'),focus:'#task-board-filter',context});
+    modal.classList.add('task-board-modal');
+    $('#task-board-filter').addEventListener('change',event=>{if(state.modalContext!==context)return;context.filter=event.target.value;renderTaskBoard();});
+    $('#task-board-environment').addEventListener('change',event=>{if(state.modalContext!==context)return;context.environment=event.target.value;renderTaskBoard();});
+    renderTaskBoard();
+    if(Date.now()-state.lastListRefresh>10000)refreshTaskBoard(false);
+  }
+  function renderTaskBoard(){
+    const context=state.modalContext;
+    if(!modal.open||modal.dataset.kind!=='task-board'||context?.auth!==state.authEpoch)return;
+    const board=boardProjection(context.filter,context.environment);
+    context.filter=board.filter;context.environment=board.environment;
+    const filters=['work','running','attention','finished','all'];
+    const option=(value,name)=>'<option value="'+h(value)+'">'+h(name)+'</option>';
+    const filter=$('#task-board-filter'),environment=$('#task-board-environment');
+    setHtml(filter,filters.map(key=>option(key,t(key==='work'?'taskBoardWork':key==='running'?'running':key)+' ('+board.counts[key]+')')).join(''));
+    filter.value=board.filter;
+    setHtml(environment,option('',t('taskBoardAllEnvironments'))+board.groups.map(group=>option(group.key,environmentName(group,board.groups)+' · '+group.working)).join(''));
+    environment.value=board.environment;
+    setHtml($('#task-board-summary'),'<div><strong>'+board.workCount+'</strong><span>'+label('taskBoardWork')+'</span></div><div><strong>'+board.attentionCount+'</strong><span>'+label('attention')+'</span></div><div><strong>'+state.entries.length+'</strong><span>'+label('taskBoardLoaded')+'</span></div>');
+    $('#task-board-freshness').textContent=context.refreshError||t(state.listLoading?'loading':state.connection==='connected'?'taskBoardSnapshot':'taskBoardStale')+(state.hasMore?' · '+t('taskBoardMore'):'');
+    $('[data-testid="refresh-task-board"]').disabled=state.listLoading;
+    const more=$('[data-testid="more-task-board"]');more.hidden=!state.hasMore;more.disabled=state.listLoading;
+    const list=$('#task-board-list'),focus=list.contains(document.activeElement)?document.activeElement?.dataset.session:null;
+    const sections=new Map();
+    for(const row of board.rows){
+      if(!sections.has(row.environment.key))sections.set(row.environment.key,{environment:row.environment,rows:[]});
+      sections.get(row.environment.key).rows.push(row);
+    }
+    const html=[...sections.values()].map(group=>{
+      const environment=group.environment;
+      const title=environmentName(environment,board.groups);
+      return '<section class="task-board-group"><h3 title="'+h(environment.value??title)+'">'+icon(environment.kind==='worker'?'globe':environment.kind==='workspace'?'folder':'chat')+'<span>'+h(title)+'</span><small>'+group.rows.length+'</small></h3>'+group.rows.map(row=>{
+        const item=row.entry,title=sessionTitle(item,row.id);
+        const statusKey=row.status==='unconfirmed'?'taskBoardUnconfirmed':row.status==='synchronizing'?'phase_synchronizing':row.status==='finalizing'?'phase_finalizing':row.status;
+        const status=SESSION_STATES.has(row.status)?pill(row.status):'<span class="pill board-pending">'+label(statusKey)+'</span>';
+        return '<button type="button" class="task-board-row" data-action="open-board-session" data-testid="task-board-row" data-session="'+h(row.id)+'" data-status="'+h(row.status)+'" aria-current="'+(row.selected?'page':'false')+'" title="'+h(title)+'"><span class="task-board-row-main"><strong>'+h(title)+'</strong><small>'+h(item.config.connection)+' · '+h(t(item.config.profile??'basic'))+(item.metadata?.archived?' · '+label('archived'):'')+'</small></span>'+status+icon('chevron')+'</button>';
+      }).join('')+'</section>';
+    }).join('');
+    setHtml(list,html||'<div class="empty-panel">'+icon('activity')+'<strong>'+label('taskBoardEmpty')+'</strong><p>'+label('taskBoardEmptyHelp')+'</p></div>');
+    if(focus&&document.activeElement===document.body)[...list.querySelectorAll('[data-session]')].find(node=>node.dataset.session===focus)?.focus({preventScroll:true});
+  }
+  async function refreshTaskBoard(more=false){
+    const context=state.modalContext;
+    if(!modal.open||modal.dataset.kind!=='task-board'||context?.auth!==state.authEpoch||state.listLoading)return;
+    context.refreshError='';
+    try{await reloadSessions(more);}
+    catch(error){if(state.modalContext===context&&context.auth===state.authEpoch&&error.code!=='stale_context')context.refreshError=failureText(error);}
+    if(state.modalContext===context)renderTaskBoard();
+  }
+  function openBoardSession(id){
+    if(!modal.open||modal.dataset.kind!=='task-board'||state.modalContext?.auth!==state.authEpoch||!safeId(id)||!state.entries.some(item=>item.config.id===id))return;
+    // Only navigate. Approval, cancellation and receipt reconciliation still
+    // require the existing explicitly scoped session controls.
+    return selectSession(id);
   }
   function environmentName(group,peers=[]) {
     if(group.kind==='general')return t('generalConversations');
@@ -437,6 +509,7 @@ function exAgentApp() {
     $('[data-testid="session-options"]').disabled=!state.selectedId;
     $('[data-testid="find-conversation"]').disabled=!state.selectedId;
     for(const control of document.querySelectorAll('[data-action="new-session"]'))control.disabled=!state.catalog;
+    renderTaskBoard();
   }
   function togglePin(id) {
     if(!safeId(id)||!state.entries.some(item=>item.config.id===id))return;
@@ -1205,7 +1278,7 @@ function exAgentApp() {
     if(context.auth===state.authEpoch){
       state.busy=false;
       if(ownsModal())for(const b of modal.querySelectorAll('button'))b.disabled=false;
-      renderComposer();renderHeader();
+      renderComposer();renderHeader();renderSessions();
     }
   }
 }
@@ -1325,6 +1398,7 @@ function exAgentApp() {
     const selected=Boolean(state.selectedId);
     return [
       {id:'new-draft',label:'newTask',description:'newSessionHint',icon:'plus',enabled:Boolean(state.catalog)},
+      {id:'task-board',label:'taskBoard',description:'taskBoardCommandHelp',icon:'activity',enabled:true},
       {id:'find-conversation',label:'findConversation',description:'findActionHelp',icon:'search',enabled:selected},
       {id:'restore-prompt',label:'restorePrompt',description:'restorePromptHelp',icon:'edit',enabled:selected&&!state.historyHasMore&&!state.eventError&&!$('#prompt')?.disabled&&!$('#prompt')?.value&&state.cards.some(card=>card.kind==='user')},
       {id:'show-activity',label:'activity',description:'activityActionHelp',icon:'activity',enabled:selected},
@@ -1351,7 +1425,7 @@ function exAgentApp() {
     if(!modal.open||!['command','composer-actions'].includes(modal.dataset.kind)||!context||context.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch)return;
     if(!quickCommands().some(item=>item.id===id))return;
     closeModal();
-    const actions={'new-draft':newDraft,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
+    const actions={'new-draft':newDraft,'task-board':taskBoard,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
     actions[id]?.();
   }
   async function sessionOptions() {
@@ -1462,6 +1536,7 @@ function exAgentApp() {
       'composer-actions':composerActions,'quick-command':()=>runQuickCommand(target.dataset.command),
       'find-conversation':openFind,'find-prev':()=>moveFind(-1),'find-next':()=>moveFind(1),'close-find':closeFind,
       'pin-session':()=>togglePin(target.dataset.session),'session-status':()=>openSessionStatus(target.dataset.session),
+      'task-board':taskBoard,'refresh-task-board':()=>refreshTaskBoard(false),'more-task-board':()=>refreshTaskBoard(true),'open-board-session':()=>openBoardSession(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
       'settings':settings,'settings-section':()=>renderSettingsSection(target.dataset.section),'reset-reading':resetReadingPreferences,'show-shortcuts':showShortcuts,'command':commandPalette,'close-modal':()=>closeModal(),
       'open-navigation':()=>{$('.shell')?.classList.add('navigation-open');$('#session-search')?.focus();},

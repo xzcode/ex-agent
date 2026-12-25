@@ -49,6 +49,51 @@ export function groupSessionsByEnvironment(entries) {
   }
   return [...groups.values()];
 }
+/** Loaded-session overview only. No admission, scheduling or approval authority.
+ * Local unresolved operations override cached server state until reconciled.
+ */
+export function projectTaskBoard(entries, options = {}) {
+  const {submissions = {}, admitted = new Map(), uncertain = new Map(), selectedId = null, view = null} = options;
+  const rows = [], seen = new Set();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const id = entry?.config?.id;
+    if (!safeId(id) || seen.has(id)) continue;
+    const cached = id === selectedId && view?.id === id ? view : entry.view;
+    if (cached?.id !== id || !SESSION_STATES.has(cached.state)) continue;
+    seen.add(id);
+    const localPending = Object.hasOwn(submissions, id) || uncertain.has(id);
+    const synchronizing = admitted.has(id) && (id === selectedId || cached.request_id !== admitted.get(id)?.requestId);
+    const cleaning = ['completed', 'failed', 'cancelled'].includes(cached.state) && cached.cleanup_confirmed === false;
+    const status = localPending ? 'unconfirmed' : synchronizing ? 'synchronizing' : cleaning ? 'finalizing' : cached.state;
+    const attention = ['waiting_approval', 'failed', 'unknown', 'unconfirmed'].includes(status);
+    const working = attention || ['running', 'synchronizing', 'finalizing'].includes(status);
+    if (entry.metadata?.archived && !working) continue;
+    rows.push({id, entry, environment: sessionEnvironment(entry), status, attention, working, selected: id === selectedId});
+  }
+  const filters = {
+    work: row => row.working,
+    running: row => row.status === 'running',
+    attention: row => row.attention,
+    finished: row => ['completed', 'cancelled'].includes(row.status),
+    all: () => true,
+  };
+  const filter = Object.hasOwn(filters, options.filter) ? options.filter : 'work';
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row.environment.key)) groups.set(row.environment.key, {...row.environment, rows: [], working: 0, attention: 0});
+    const group = groups.get(row.environment.key);
+    group.rows.push(row);
+    if (row.working) group.working++;
+    if (row.attention) group.attention++;
+  }
+  const environment = groups.has(options.environment) ? options.environment : '';
+  const scoped = rows.filter(row => !environment || row.environment.key === environment);
+  const counts = Object.fromEntries(Object.entries(filters).map(([key, test]) => [key, scoped.filter(test).length]));
+  const priority = ['waiting_approval', 'unconfirmed', 'unknown', 'failed', 'running', 'synchronizing', 'finalizing', 'completed', 'cancelled', 'idle'];
+  const visible = scoped.filter(filters[filter]).sort((a,b) => priority.indexOf(a.status)-priority.indexOf(b.status));
+  return {rows: visible, groups: [...groups.values()], counts, filter, environment, workCount: rows.filter(filters.work).length, attentionCount: rows.filter(filters.attention).length};
+}
+
 export function validateEventPage(page, sessionId, cursor) {
   if (!page || !Array.isArray(page.events) || typeof page.has_more !== 'boolean' || !Number.isSafeInteger(page.next_cursor)) throw new Error('invalid_event_page');
   let next = cursor;

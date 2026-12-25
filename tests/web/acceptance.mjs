@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
   const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
@@ -46,6 +46,18 @@ async function main() {
   let browser,service,worker,fixture;let serviceLog='',workerLog='';const pageErrors=[];
   let desktop,other,mobile,mobileContext,mainSession,codingSession;
   let readingSession,readingPeer,readingStream;
+  const parallelPrompts=['M53_PARALLEL_TASK_A','M53_PARALLEL_TASK_B'];
+  const parallelControls=new Map();
+  function controlledParallelResponse(res,text){
+    const id='parallel-'+randomBytes(6).toString('hex');
+    const frame=(delta,finish_reason=null)=>'data: '+JSON.stringify({id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}]})+'\n\n';
+    let closed=false,finished=false;
+    const control={finish(){if(finished)return;finished=true;if(!closed)res.end(frame({content:' finished.'})+frame({},'stop')+'data: [DONE]\n\n');}};
+    res.once('close',()=>{closed=true;});
+    res.writeHead(200,{'Content-Type':'text/event-stream','Connection':'close'});
+    res.write(frame({role:'assistant',content:'Running '+text}));
+    parallelControls.set(text,control);
+  }
   async function poll(read,predicate,message,timeout=45000) {
     const deadline=Date.now()+timeout;let last;
     while(Date.now()<deadline){last=await read();if(predicate(last))return last;await new Promise(resolve=>setTimeout(resolve,100));}
@@ -258,6 +270,7 @@ async function main() {
       let lastUser=-1;for(let i=0;i<messages.length;i++)if(messages[i].role==='user')lastUser=i;
       const text=String(messages[lastUser]?.content??'');
       const finished=messages.slice(lastUser+1).some(message=>message.role==='tool');
+      if(parallelPrompts.includes(text)){controlledParallelResponse(res,text);return;}
       if(text===readingPrompt||text===streamPrompt){
         if(text===streamPrompt&&finished){controlledReadingResponse(res);return;}
         const content=finished?sse(readingAnswer,null,'file_write',600):sse('',{path:text===readingPrompt?readingFile:followupFile,max_bytes:1048576},'file_read');
@@ -1382,6 +1395,72 @@ async function main() {
         assert.equal((await eventHistory(context,readingSession)).next_cursor,before.next_cursor,'Reading preferences changed the actual event history');
       }finally{observed.stop();phoneObserved.stop();}
     });
+    await run('parallel-task-center',async()=>{
+      await preferences(desktop,'en','light');
+      const first=await createConversation(desktop,'fixture','coding','workspace:'+workspacePath);
+      const second=await createConversation(desktop,'fixture','coding','workspace:'+secondWorkspacePath);
+      const observed=observePosts(desktop),phoneObserved=observePosts(mobile);
+      const boardRow=(page,id)=>byAttribute(page,'task-board-row','data-session',id);
+      const openBoard=async page=>{
+        if((await page.viewportSize()).width<=760&&!(await page.locator('.shell').evaluate(node=>node.classList.contains('navigation-open'))))await page.getByTestId('open-navigation').click();
+        if((await page.viewportSize()).width>760&&!(await page.getByTestId('task-board-trigger').isVisible()))await page.getByTestId('toggle-navigation').click();
+        await page.getByTestId('task-board-trigger').click();
+        await page.getByTestId('task-board-list').waitFor({state:'visible'});
+        await page.getByTestId('refresh-task-board').click();
+      };
+      const firstDraft='Keep the first independent follow-up draft.';
+      const secondDraft='Keep the second independent follow-up draft.';
+      try{
+        await selectConversation(desktop,first);
+        await prompt(desktop,first,parallelPrompts[0],'running');
+        await poll(()=>parallelControls.has(parallelPrompts[0]),Boolean,'First controlled model response not opened');
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'First running session left draft disabled');
+        await desktop.getByTestId('prompt').fill(firstDraft);
+        await selectConversation(desktop,second);
+        await prompt(desktop,second,parallelPrompts[1],'running');
+        await poll(()=>parallelControls.has(parallelPrompts[1]),Boolean,'Second controlled model response not opened');
+        await poll(()=>desktop.getByTestId('prompt').isEnabled(),Boolean,'Second running session left draft disabled');
+        await desktop.getByTestId('prompt').fill(secondDraft);
+        const both=await Promise.all([first,second].map(id=>api(context,'/api/v1/sessions/'+id)));
+        assert.ok(both.every(result=>result.status===200&&result.value.state==='running'),'Expected two independently admitted, simultaneously running tasks');
+        await openBoard(desktop);
+        await poll(async()=>[await boardRow(desktop,first).getAttribute('data-status'),await boardRow(desktop,second).getAttribute('data-status')],states=>states.every(s=>s==='running'),'Both running tasks missing from task center');
+        await desktop.getByTestId('task-board-filter').selectOption('running');
+        await desktop.getByTestId('task-board-environment').selectOption('workspace:'+workspacePath);
+        await boardRow(desktop,first).waitFor({state:'visible'});
+        assert.equal(await boardRow(desktop,second).count(),0,'Workspace filter mixed two workspaces');
+        await desktop.getByTestId('task-board-environment').selectOption('');
+        await boardRow(desktop,second).waitFor({state:'visible'});
+        await assertLayout(desktop);
+        await screenshot(desktop,'ex-agent-desktop-task-center-en-light.png','en','light');
+        await boardRow(desktop,first).click();
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,first);
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),firstDraft);
+        assert.equal((await api(context,'/api/v1/sessions/'+second)).value.state,'running','Switching conversations stopped the other task');
+        await openBoard(desktop);await boardRow(desktop,second).click();
+        await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,second);
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),secondDraft);
+        await mobile.setViewportSize({width:320,height:568});
+        await openBoard(mobile);
+        await boardRow(mobile,first).waitFor({state:'visible'});
+        await assertReachable(mobile,mobile.getByTestId('task-board-filter'),'Phone task status filter');
+        await assertReachable(mobile,mobile.getByTestId('task-board-environment'),'Phone workspace filter');
+        await assertReachable(mobile,boardRow(mobile,second),'Phone parallel task');
+        await boardRow(mobile,second).click();
+        await mobile.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,second);
+        await mobile.setViewportSize({width:390,height:844});
+        assert.equal(phoneObserved.requests.length,0,'Phone task navigation made a mutation');
+        assert.equal(observed.requests.length,2,'Task center navigation made an extra mutation');
+        assert.deepEqual(observed.requests.map(r=>r.path).sort(),[first,second].map(id=>'/api/v1/sessions/'+id+'/runs').sort());
+        for(const control of parallelControls.values())control.finish();
+        for(const [id,text] of [[first,parallelPrompts[0]],[second,parallelPrompts[1]]]){
+          const completed=(await poll(()=>api(context,'/api/v1/sessions/'+id),r=>r.status===200&&r.value.state==='completed'&&r.value.cleanup_confirmed,'Parallel task did not complete')).value;
+          assert.ok(completed.report.final_answer.includes(text));
+          const history=await eventHistory(context,id);
+          assert.deepEqual(history.events.filter(e=>e.event.kind==='user_message').map(e=>e.event.text),[text]);
+        }
+      }finally{for(const control of parallelControls.values())control.finish();observed.stop();phoneObserved.stop();}
+    });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');
       await desktop.getByTestId('toggle-navigation').click();
@@ -1417,7 +1496,7 @@ async function main() {
       await mobile.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('/recover'));
       await assertLayout(mobile,{composer:true});
       await mobile.getByTestId('mobile-sessions').click();
-      await screenshot(mobile,'ex-agent-mobile-conversations-zh-light.png','zh','light');
+      await assertLayout(mobile);
       await selectConversation(mobile,mainSession);
       await mobile.getByTestId('mobile-activity').click();await mobile.locator('.activity-item').first().waitFor({state:'visible'});
       await mobile.getByTestId('mobile-results').click();await mobile.locator('#inspector-content').waitFor({state:'visible'});
