@@ -297,6 +297,52 @@ export function projectChanges(tools) {
   return changes;
 }
 
+/** A read-only filter over per-call evidence, not the filesystem. */
+export function filterChangeRecords(changes, kind = 'all', file = '') {
+  const records = Array.isArray(changes) ? changes : [];
+  const kinds = ['all', 'applied', 'preview', 'snapshot'];
+  const selectedKind = kinds.includes(kind) ? kind : 'all';
+  const files = [...new Set(records.flatMap(record => record.paths ?? []))].sort((a, b) => a.localeCompare(b));
+  const selectedFile = files.includes(file) ? file : '';
+  return {
+    kind: selectedKind, file: selectedFile, files,
+    records: records.filter(record => (selectedKind === 'all' || record.kind === selectedKind)
+      && (!selectedFile || record.paths.includes(selectedFile))),
+    counts: Object.fromEntries(kinds.map(key => [key, key === 'all' ? records.length : records.filter(record => record.kind === key).length])),
+  };
+}
+
+/** Preserve every returned byte in the raw viewer. Only decorate a structurally
+ * complete unified diff; combined, truncated and malformed output stays raw.
+ * A record may include several files, so line counters reset at each hunk.
+ */
+export function projectDiffLines(change, limit = 2000) {
+  const text = typeof change?.text === 'string' ? change.text : '';
+  const lines = text.split('\n');
+  const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 10000) : 2000;
+  const shown = lines.slice(0, max);
+  const complete = change?.statsComplete === true && !change.truncated && parseUnifiedDiff(text).complete;
+  let oldLine = 0, newLine = 0, oldLeft = 0, newLeft = 0;
+  const rows = shown.map((raw, index) => {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    let kind = 'context', old = null, next = null;
+    if (complete && (oldLeft || newLeft) && !line.startsWith('\\ No newline at end of file')) {
+      if (line.startsWith('-') && oldLeft) { kind = 'remove'; old = oldLine++; oldLeft--; }
+      else if (line.startsWith('+') && newLeft) { kind = 'add'; next = newLine++; newLeft--; }
+      else if (line.startsWith(' ') && oldLeft && newLeft) { old = oldLine++; next = newLine++; oldLeft--; newLeft--; }
+    } else if (line.startsWith('@@ ')) {
+      const match = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (complete && match) {
+        oldLine = Number(match[1]); oldLeft = Number(match[2] ?? 1);
+        newLine = Number(match[3]); newLeft = Number(match[4] ?? 1);
+      }
+      kind = 'hunk';
+    }
+    return { text: raw + (index < lines.length - 1 ? '\n' : ''), kind, old, next };
+  });
+  return { rows, limited: lines.length > max, numbered: complete && rows.some(row => row.old !== null || row.next !== null) };
+}
+
 function relativeDisplayPath(value) {
   if (typeof value !== 'string' || !value || value.length > 4096 || value.startsWith('/')
     || value.includes('\\') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)
@@ -399,7 +445,8 @@ function parseUnifiedDiff(text) {
       if (!file?.newHeader || !match) { valid = false; break; }
       const [oldStart, oldCount, newStart, newCount] = [Number(match[1]), Number(match[2] ?? 1), Number(match[3]), Number(match[4] ?? 1)];
       if (![oldStart, oldCount, newStart, newCount].every(Number.isSafeInteger)
-        || (oldCount > 0 && oldStart === 0) || (newCount > 0 && newStart === 0)) { valid = false; break; }
+        || (oldCount > 0 && (oldStart === 0 || oldStart > Number.MAX_SAFE_INTEGER - oldCount + 1))
+        || (newCount > 0 && (newStart === 0 || newStart > Number.MAX_SAFE_INTEGER - newCount + 1))) { valid = false; break; }
       oldLeft = oldCount; newLeft = newCount; file.hunk = true; continue;
     }
     if (!file) { valid = false; break; }

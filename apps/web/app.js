@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -84,6 +84,7 @@ function exAgentApp() {
     readingPositions:new Map(),pendingReading:null,followLatest:true,newContent:false,historyHasMore:true,adjustingScroll:false,
     find:{open:false,query:'',key:null,matches:[],opener:null},
     activityFilter:'all',activityScope:null,
+    changeReview:{scope:null,kind:'all',file:'',openById:new Map()},
     uncertainActions:new Map(),admittedRequests:new Map(),seenCursors:new Map(),commandIndex:0,commandMatches:[],modalContext:null,opener:null,toastTimer:null,modalVersion:0,settingsSection:'general',
   };
   state.drafts=recordObject(state.drafts);
@@ -820,24 +821,36 @@ function exAgentApp() {
   function renderInspector() {
     const target=$('#inspector-content');if(!target)return;
     const openDetails=new Set([...target.querySelectorAll('details[open]')].map(node=>node.dataset.toolId??node.dataset.diagnosticKey));
-    const show=html=>{setHtml(target,html);for(const node of target.querySelectorAll('details'))if(openDetails.has(node.dataset.toolId??node.dataset.diagnosticKey))node.open=true;};
+    const show=html=>{setHtml(target,html);for(const node of target.querySelectorAll('details:not(.change-record)'))if(openDetails.has(node.dataset.toolId??node.dataset.diagnosticKey))node.open=true;};
     setHtml($('#inspector-tabs'),['details','activity','results','changes'].map(name=>`<button type="button" class="inspector-tab ${state.inspectorTab===name?'active':''}" data-action="inspector-tab" data-tab="${name}" aria-pressed="${state.inspectorTab===name}">${label(name)}</button>`).join(''));
     const current=entry(),view=awaitingAdmissionView()?null:state.view,projection=currentProjection();
+    const changeScope=JSON.stringify([state.authEpoch,state.selectedId,projection.runId]);
+    if(state.changeReview.scope===changeScope)for(const node of target.querySelectorAll('.change-record'))state.changeReview.openById.set(node.dataset.changeId,node.open);
     if(!state.selectedId){show(`<div class="empty-panel">${icon('panel')}${label('selectSession')}</div>`);return;}
     if(state.inspectorTab==='changes'){
-      const changes=projectChanges(projection.tools);
-      const records=changes.map((change,index)=>{
+      if(state.changeReview.scope!==changeScope)state.changeReview={scope:changeScope,kind:'all',file:'',openById:new Map()};
+      const review=state.changeReview,changes=projectChanges(projection.tools);
+      const selection=filterChangeRecords(changes,review.kind,review.file);
+      review.kind=selection.kind;review.file=selection.file;
+      const focused=target.contains(document.activeElement)?document.activeElement.dataset.testid:null;
+      const option=(value,name,selected)=>'<option value="'+h(value)+'"'+(selected?' selected':'')+'>'+h(name)+'</option>';
+      const filters=changes.length?'<div class="diff-filters"><label for="change-kind-filter">'+label('diffFilterKind')+'</label><select id="change-kind-filter" data-testid="change-kind-filter">'+['all','applied','preview','snapshot'].map(kind=>option(kind,t(kind==='all'?'activity_all':'diff_'+kind)+' ('+selection.counts[kind]+')',review.kind===kind)).join('')+'</select><label for="change-file-filter">'+label('diffFilterFile')+'</label><select id="change-file-filter" data-testid="change-file-filter">'+option('',t('diffAllFiles'),!review.file)+selection.files.map(file=>option(file,file,review.file===file)).join('')+'</select></div><p class="diff-filter-range" data-testid="change-filter-range">'+h(t('diffFilterRange',{shown:selection.records.length,total:changes.length}))+'</p>':'';
+      const records=selection.records.map((change,index)=>{
         const path=change.path??(change.paths.length?t('diffFiles',{count:change.paths.length}):change.source);
-        const lines=change.text.split('\n'),limited=lines.length>2000;
-        const preview=lines.slice(0,2000).map((line,lineIndex)=>`<span class="${line.startsWith('@@')?'diff-hunk':line.startsWith('+')&&!line.startsWith('+++')?'diff-add':line.startsWith('-')&&!line.startsWith('---')?'diff-remove':'diff-context'}">${h(line)}${lineIndex<lines.length-1?'\n':''}</span>`).join('');
-        return `<details class="change-record" data-testid="change-record" data-change-id="${h(change.id)}" data-change-kind="${h(change.kind)}" data-diagnostic-key="change-${h(change.id)}" ${index===0?'open':''}>
-          <summary>${icon('file')}<span class="change-path" title="${h(change.paths.join('\n'))}">${h(path)}</span>${change.statsComplete?`<span class="change-stats" aria-label="${h(t('diffLineStats',{added:change.added,removed:change.removed}))}"><span class="diff-added-count">+${change.added}</span><span class="diff-removed-count">−${change.removed}</span></span>`:''}${icon('chevron','class="chevron"')}</summary>
-          <div class="change-meta"><span class="change-kind kind-${h(change.kind)}">${label('diff_'+change.kind)}</span><span>${h(change.source)}</span><button type="button" class="text-button" data-action="copy-change" data-testid="copy-change" data-change-id="${h(change.id)}">${icon('copy')}${label('copyDiff')}</button></div>
-          ${change.truncated?`<p class="diff-notice">${label('diffTruncated')}</p>`:''}${!change.statsComplete?`<p class="diff-notice">${label('diffStatsUnknown')}</p>`:''}
-          <pre class="change-diff" data-testid="change-diff" tabindex="0" aria-label="${h(t('changes')+': '+path)}"><code>${preview}</code></pre>${limited?`<p class="diff-notice">${h(t('diffDisplayLimited',{count:2000}))}</p>`:''}
-        </details>`;
+        const diff=projectDiffLines(change);
+        const gutterWidth=diff.rows.reduce((width,row)=>Math.max(width,String(row.old??'').length,String(row.next??'').length),4);
+        const preview=diff.rows.map(row=>'<span class="diff-'+row.kind+'" data-old-line="'+h(row.old??'')+'" data-new-line="'+h(row.next??'')+'" data-gutter="'+h(String(row.old??'').padStart(gutterWidth)+' '+String(row.next??'').padStart(gutterWidth))+'">'+h(row.text)+'</span>').join('');
+        const open=review.openById.get(change.id)??index===0;
+        const stats=change.statsComplete?'<span class="change-stats" aria-label="'+h(t('diffLineStats',{added:change.added,removed:change.removed}))+'"><span class="diff-added-count">+'+change.added+'</span><span class="diff-removed-count">−'+change.removed+'</span></span>':'';
+        const actions='<button type="button" class="text-button" data-action="open-change" data-testid="open-change" data-change-id="'+h(change.id)+'">'+icon('file')+label('diffOpenFull')+'</button><button type="button" class="text-button" data-action="copy-change" data-testid="copy-change" data-change-id="'+h(change.id)+'">'+icon('copy')+label('copyDiff')+'</button>';
+        return '<details class="change-record" data-testid="change-record" data-change-id="'+h(change.id)+'" data-change-kind="'+h(change.kind)+'" '+(open?'open':'')+'><summary>'+icon('file')+'<span class="change-path" title="'+h(change.paths.join('\n'))+'">'+h(path)+'</span>'+stats+icon('chevron','class="chevron"')+'</summary><div class="change-meta"><span class="change-kind kind-'+h(change.kind)+'">'+label('diff_'+change.kind)+'</span><span>'+h(change.source)+'</span><div class="diff-review-actions">'+actions+'</div></div>'+
+          (change.paths.length>1?'<div class="diff-file-list">'+change.paths.map(file=>'<span>'+h(file)+'</span>').join('')+'</div>':'')+
+          (change.truncated?'<p class="diff-notice">'+label('diffTruncated')+'</p>':'')+(!change.statsComplete?'<p class="diff-notice">'+label('diffStatsUnknown')+'</p>':'')+
+          (diff.numbered?'<div class="diff-gutter-label" aria-hidden="true"><span>'+label('diffOld')+'</span><span>'+label('diffNew')+'</span></div>':'')+
+          '<pre class="change-diff'+(diff.numbered?' diff-numbered':'')+'" data-testid="change-diff" tabindex="0" aria-label="'+h(t('changes')+': '+path)+'"><code>'+preview+'</code></pre>'+(diff.limited?'<p class="diff-notice">'+h(t('diffDisplayLimited',{count:2000}))+'</p>':'')+'</details>';
       }).join('');
-      show(`<div class="change-toolbar"><strong>${label('changesHeading')}</strong><span>${h(t('diffRecordCount',{count:changes.length}))}</span>${changes.length?iconButton('collapse-diffs','collapseAllDiffs','chevronDown')+iconButton('expand-diffs','expandAllDiffs','plus'):''}</div><p class="result-scope">${label('changesScope')}</p><div class="change-list">${records||`<div class="empty-panel">${icon('diff')}<strong>${label('noChangeRecords')}</strong><p>${label('noChangeRecordsHelp')}</p></div>`}</div>`);
+      show('<div class="change-toolbar"><strong>'+label('changesHeading')+'</strong><span>'+h(t('diffRecordCount',{count:changes.length}))+'</span>'+(selection.records.length?iconButton('collapse-diffs','collapseAllDiffs','chevronDown')+iconButton('expand-diffs','expandAllDiffs','plus'):'')+'</div><p class="result-scope">'+label('changesScope')+'</p>'+filters+'<div class="change-list">'+(records||'<div class="empty-panel">'+icon('diff')+'<strong>'+label(changes.length?'diffNoMatches':'noChangeRecords')+'</strong><p>'+label(changes.length?'diffFilterHelp':'noChangeRecordsHelp')+'</p></div>')+'</div>');
+      if(['change-kind-filter','change-file-filter'].includes(focused))target.querySelector('[data-testid="'+focused+'"]')?.focus({preventScroll:true});
       return;
     }
     if(state.inspectorTab==='activity'){
@@ -911,12 +924,15 @@ function exAgentApp() {
     if(!modal.open)return;
     const active=document.activeElement;
     const shouldRestore=restore&&(!active||active===document.body||modal.contains(active));
-    const returnControl=state.modalContext?.returnControl;
+    const returnControl=state.modalContext?.returnControl,returnChange=state.modalContext?.returnChange;
     modal.close();state.modalVersion++;state.modalContext=null;state.popoverAnchor=null;
     if(shouldRestore){
       let opener=state.opener;
       if(!opener?.isConnected&&returnControl?.id===state.selectedId&&returnControl.auth===state.authEpoch){
         opener=[...document.querySelectorAll(returnControl.scope+' [data-action="open-tool-part"]')].find(node=>node.dataset.cardKey===returnControl.key&&node.dataset.part===returnControl.part);
+      }
+      if(!opener?.isConnected&&returnChange?.id===state.selectedId&&returnChange.auth===state.authEpoch&&returnChange.runId===currentProjection().runId){
+        opener=[...document.querySelectorAll('#inspector-content [data-action="open-change"]')].find(node=>node.dataset.changeId===returnChange.key);
       }
       if(!opener?.isConnected||opener===document.body||modal.contains(opener)||!opener.getClientRects().length){const prompt=$('#prompt');opener=prompt&&!prompt.disabled&&prompt.getClientRects().length?prompt:$('[data-testid="find-conversation"]');}
       opener?.focus({preventScroll:true});
@@ -1373,7 +1389,7 @@ function exAgentApp() {
     try{await navigator.clipboard.writeText(text);notify(t('copied'));}catch{notify(t('copyFailed'));}
   }
   function textPreview(kind,title,text,help) {
-    showModal(kind,t(title),`<p class="small muted readable">${h(help)}</p><div class="field"><label for="text-preview">${label(kind==='external-link'?'linkAddress':kind==='tool-output'?'returnedText':'markdownPreview')}</label><textarea id="text-preview" data-testid="text-preview" class="text-preview" rows="${kind==='external-link'?3:10}" readonly spellcheck="false">${h(text)}</textarea></div>`,{footer:button('select-preview','selectAll')+button('copy-preview','copy',{icon:'copy'})+button('close-modal','close'),focus:'#text-preview',context:{previewText:text}});
+    showModal(kind,t(title),`<p class="small muted readable">${h(help)}</p><div class="field"><label for="text-preview">${label(kind==='external-link'?'linkAddress':['tool-output','diff-output'].includes(kind)?'returnedText':'markdownPreview')}</label><textarea id="text-preview" data-testid="text-preview" class="text-preview" rows="${kind==='external-link'?3:10}" readonly spellcheck="false">${h(text)}</textarea></div>`,{footer:button('select-preview','selectAll')+button('copy-preview','copy',{icon:'copy'})+button('close-modal','close'),focus:'#text-preview',context:{previewText:text}});
   }
   function finishExport(detail) {
     if(!pendingExport||detail?.url!==pendingExport.url||!['saved','failed'].includes(detail.status))return;
@@ -1467,6 +1483,14 @@ function exAgentApp() {
       'copy-tool-part':()=>{const text=toolPartText(cardByKey(target.dataset.cardKey),target.dataset.part);if(text!==undefined)clipboard(text);},
       'open-tool-part':()=>openToolPart(target.dataset.cardKey,target.dataset.part,target),
       'copy-result':()=>{const answer=currentProjection().report?.final_answer;if(typeof answer==='string'&&answer)clipboard(answer);},
+      'open-change':()=>{
+        const projection=currentProjection(),change=projectChanges(projection.tools).find(item=>item.id===target.dataset.changeId);
+        if(!change)return;
+        textPreview('diff-output','diffOpenFull',change.text,t('diffFullScope')+(change.truncated?' '+t('diffTruncated'):''));
+        $('#text-preview').value=change.text;
+        modal.classList.add('tool-output-modal');
+        state.modalContext.returnChange={id:state.selectedId,auth:state.authEpoch,runId:projection.runId,key:change.id};
+      },
       'copy-change':()=>{const change=projectChanges(currentProjection().tools).find(item=>item.id===target.dataset.changeId);if(change)clipboard(change.text);},
       'collapse-diffs':()=>{for(const record of document.querySelectorAll('#inspector-content .change-record'))record.open=false;},
       'expand-diffs':()=>{for(const record of document.querySelectorAll('#inspector-content .change-record'))record.open=true;},
@@ -1480,6 +1504,15 @@ function exAgentApp() {
       'logout':logout,'session-options':sessionOptions,'rename':()=>updateMetadata(false),'archive':()=>updateMetadata(true),'export':exportConversation
     };
     try{const result=handlers[action]?.();if(result?.catch)result.catch(error=>{if(error.code!=='stale_context')notify(failureText(error));});}catch(error){notify(failureText(error));}
+  });
+  document.addEventListener('change',event=>{
+    if(state.inspectorTab!=='changes'||!event.target.closest('#inspector-content'))return;
+    const review=state.changeReview,scope=JSON.stringify([state.authEpoch,state.selectedId,currentProjection().runId]);
+    if(review.scope!==scope)return;
+    if(event.target.id==='change-kind-filter')review.kind=event.target.value;
+    else if(event.target.id==='change-file-filter')review.file=event.target.value;
+    else return;
+    renderInspector();
   });
   document.addEventListener('keydown',event=>{
     if(event.isComposing||event.keyCode===229||event.repeat||event.defaultPrevented)return;

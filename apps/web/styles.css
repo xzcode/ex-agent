@@ -829,3 +829,16 @@ button,input,textarea,select,summary{touch-action:manipulation}
 .activity-row-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
 .activity-row-heading strong,.activity-detail{min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){.activity-filter{min-height:42px}.run-progress .run-activity-link{min-height:36px;font-size:10px}.activity-metric,.activity-range{font-size:11px}}
+
+/* M52: read-only change review, file filters and diff line gutters */
+.diff-filters{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:0 0 9px}
+.diff-filters label{font-size:10px;color:var(--muted)}
+.diff-filters select{font:inherit;font-size:11px;min-height:32px;width:100%;min-width:0;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);padding:5px 8px}
+.diff-filter-range{margin:0 0 12px;color:var(--muted);font-size:10px}
+.diff-review-actions{display:flex;flex-wrap:wrap;gap:5px;flex:1 1 100%;min-width:0}
+.diff-review-actions .text-button{min-height:30px;padding:4px 6px}
+.diff-file-list{display:flex;flex-direction:column;gap:4px;padding:0 11px 9px;font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.diff-gutter-label{display:flex;gap:0;align-items:center;padding:5px 11px;color:var(--muted);background:var(--sidebar);border-top:1px solid var(--border);font-size:10px;font-variant-numeric:tabular-nums}
+.diff-gutter-label span+span::before{content:"/";padding:0 6px;color:var(--muted)}
+.diff-numbered span[data-gutter]::before{content:attr(data-gutter);display:inline-block;text-align:right;box-sizing:content-box;color:var(--muted);font-variant-numeric:tabular-nums;user-select:none;white-space:pre;margin-right:9px;border-right:1px solid var(--border);padding-right:7px}
+@media(max-width:760px){.diff-filters select{min-height:42px;font-size:14px}.diff-filters label,.diff-filter-range,.diff-file-list{font-size:11px}.diff-review-actions .text-button{min-height:40px}}
