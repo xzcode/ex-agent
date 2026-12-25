@@ -45,6 +45,8 @@ impl Default for Config {
 pub struct Connection {
     pub provider: ProviderKind,
     pub model: String,
+    /// Optional fixed Responses reasoning effort for this named connection.
+    pub reasoning_effort: Option<String>,
     pub http: Option<HttpConfig>,
     pub api_version: Option<String>,
     #[serde(default)]
@@ -58,6 +60,7 @@ impl Connection {
         Self {
             provider: ProviderKind::Mock,
             model: "deterministic".into(),
+            reasoning_effort: None,
             http: None,
             api_version: None,
             unauthenticated: false,
@@ -90,6 +93,15 @@ impl Connection {
         config
     }
     fn validate(&self) -> Result<(), String> {
+        if let Some(effort) = &self.reasoning_effort {
+            if self.provider != ProviderKind::OpenAiResponses
+                || !agent_provider_openai::valid_reasoning_effort(effort)
+            {
+                return Err(
+                    "reasoning_effort requires an explicit valid OpenAI Responses effort".into(),
+                );
+            }
+        }
         if self.model.trim().is_empty() {
             return Err("connection model must be nonempty".into());
         }
@@ -277,7 +289,15 @@ impl Config {
                 let transport = HttpTransport::new(connection.http_config(), auth)
                     .map_err(|e| e.to_string())?;
                 match kind {
-                    ProviderKind::OpenAiResponses => Arc::new(ResponsesProvider::new(transport)),
+                    ProviderKind::OpenAiResponses => {
+                        let mut provider = ResponsesProvider::new(transport);
+                        if let Some(effort) = &connection.reasoning_effort {
+                            provider = provider
+                                .with_reasoning_effort(effort)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        Arc::new(provider)
+                    }
                     ProviderKind::ChatCompletions => {
                         Arc::new(ChatProvider::new(transport, connection.chat.clone()))
                     }
@@ -439,6 +459,31 @@ mod tests {
         assert!(toml::from_str::<Config>("default_connection='x'\n[connections.x]\nprovider='openai_responses'\nmodel='test'\napi_key='secret-value'").is_err());
         let config: Config = toml::from_str(include_str!("../../../config.example.toml")).unwrap();
         config.validate().unwrap();
+    }
+    #[test]
+    fn reasoning_effort_is_explicit_and_only_for_responses_connections() {
+        for effort in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
+            let connection: Connection = toml::from_str(&format!(
+                "provider='openai_responses'\nmodel='example'\nreasoning_effort='{effort}'"
+            ))
+            .unwrap();
+            connection.validate().unwrap();
+        }
+        for (provider, effort) in [
+            ("openai_responses", "fake"),
+            ("mock", "high"),
+            ("anthropic", "low"),
+            ("chat_completions", "medium"),
+        ] {
+            let connection: Connection = toml::from_str(&format!(
+                "provider='{provider}'\nmodel='example'\nreasoning_effort='{effort}'"
+            ))
+            .unwrap();
+            assert!(connection
+                .validate()
+                .unwrap_err()
+                .contains("reasoning_effort"));
+        }
     }
     #[test]
     fn capability_overrides_only_reduce_provider_support() {

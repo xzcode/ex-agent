@@ -16,10 +16,11 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','mobile-and-keyboard-layout','pagination-and-stale-modal'];
-  const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions fixture; no provider credentials',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
-  const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex');
-  const redact=value=>[token,workerToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','model-context-usage','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions and Responses fixtures; synthetic local credential only',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
+  const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex'),responsesToken=randomBytes(32).toString('hex');
+  const responsesRequests=[];
+  const redact=value=>[token,workerToken,responsesToken].reduce((text,credential)=>text.split(credential).join('[test credential]'),String(value));
   const cleanError=error=>redact(error?.stack??error).slice(0,6000);
   const writeReport=()=>fs.writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
   await writeReport();
@@ -263,9 +264,27 @@ async function main() {
     await fs.writeFile(path.join(workspace,readingFile),readingContent,{mode:0o600});
     await fs.writeFile(path.join(workspace,followupFile),followupContent,{mode:0o600});
     fixture=createServer(async(req,res)=>{
-      if(req.method!=='POST'||req.url!=='/v1/chat/completions'){res.writeHead(404);res.end();return;}
+      if(req.method!=='POST'||!['/v1/chat/completions','/v1/responses'].includes(req.url)){res.writeHead(404);res.end();return;}
       let data='';for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>1048576){res.writeHead(413);res.end();return;}}
-      const body=JSON.parse(data);const messages=body.messages;
+      const body=JSON.parse(data);
+      if(req.url==='/v1/responses'){
+        if(req.headers.authorization!=='Bearer '+responsesToken){res.writeHead(401);res.end();return;}
+        const effort=body.reasoning?.effort;
+        if(body.model!=='reasoning-fixture'||!['low','high'].includes(effort)){res.writeHead(400);res.end();return;}
+        responsesRequests.push({model:body.model,effort});
+        const id='resp-'+randomBytes(6).toString('hex'),itemId='msg-'+randomBytes(6).toString('hex');
+        const text='Fixture reasoning '+effort+' completed.';
+        const item={id:itemId,type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text,annotations:[]}]};
+        const frames=[
+          {type:'response.created',response:{id,status:'in_progress'}},
+          {type:'response.output_text.delta',item_id:itemId,content_index:0,delta:text},
+          {type:'response.output_item.done',output_index:0,item},
+          {type:'response.completed',response:{id,status:'completed',output:[item],usage:{input_tokens:123,output_tokens:45,total_tokens:168,input_tokens_details:{cached_tokens:20},output_tokens_details:{reasoning_tokens:12}}}}
+        ];
+        const content=frames.map(value=>'data: '+JSON.stringify(value)+'\n\n').join('');
+        res.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':Buffer.byteLength(content),'Connection':'close'});res.end(content);return;
+      }
+      const messages=body.messages;
       assert.ok(Array.isArray(messages));
       let lastUser=-1;for(let i=0;i<messages.length;i++)if(messages[i].role==='user')lastUser=i;
       const text=String(messages[lastUser]?.content??'');
@@ -301,13 +320,13 @@ async function main() {
     assert.match(workerReady.listening,/^127\.0\.0\.1:[1-9]\d*$/);assert.equal(workerReady.worker_id,'browser-worker');
     report.worker_fixture={real_process:true,worker_id:workerReady.worker_id,environment_id:workerReady.environment_id,process_isolation:workerReady.process_isolation};
     const port=await unusedPort();base='http://127.0.0.1:'+port;
-    const modelConfig=`default_connection = "mock"\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write","file_diff"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
+    const modelConfig=`default_connection = "mock"\n[runtime.context]\nwindow_tokens = 4000000\n[profile]\nkind = "coding"\nactive_tools = ["file_read","file_write","file_diff"]\n[connections.mock]\nprovider = "mock"\nmodel = "deterministic"\n[connections.fixture]\nprovider = "chat_completions"\nmodel = "browser-fixture"\nunauthenticated = true\n[connections.fixture.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\nallow_insecure_localhost = true\n[connections.reason-low]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "low"\n[connections.reason-low.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[connections.reason-high]\nprovider = "openai_responses"\nmodel = "reasoning-fixture"\nreasoning_effort = "high"\n[connections.reason-high.http]\nbase_url = "http://127.0.0.1:${fixturePort}/v1/"\napi_key_env = "EX_AGENT_TEST_RESPONSES_TOKEN"\nallow_insecure_localhost = true\n[workers.browser]\nendpoint = "http://${workerReady.listening}/"\nbearer_token_env = "EX_AGENT_TEST_WORKER_TOKEN"\nallow_insecure_loopback = true\n`;
     await fs.writeFile(path.join(privateDir,'models.toml'),modelConfig,{mode:0o600});
     const quoted=value=>JSON.stringify(value.replaceAll('\\','/'));
-    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture"]\nallowed_workspaces = [${quoted(workspacePath)},${quoted(secondWorkspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
+    const serviceConfig=`listen = "127.0.0.1:${port}"\nbearer_token_env = "EX_AGENT_TEST_SERVICE_TOKEN"\n[engine]\nstate_dir = ${quoted(path.join(privateDir,'state'))}\nengine_config = ${quoted(path.join(privateDir,'models.toml'))}\nallowed_profiles = ["basic","coding"]\nallowed_connections = ["mock","fixture","reason-low","reason-high"]\nallowed_workspaces = [${quoted(workspacePath)},${quoted(secondWorkspacePath)}]\nallowed_workers = ["browser"]\nmax_loaded_sessions = 256\n[browser]\norigin = "${base}"\nassets = ${quoted(path.join(root,'apps/web'))}\n`;
     const configPath=path.join(privateDir,'service.toml');await fs.writeFile(configPath,serviceConfig,{mode:0o600});
     const binary=process.env.EX_AGENT_SERVICE_BINARY??path.join(root,'target/debug',process.platform==='win32'?'ex-agent-service.exe':'ex-agent-service');
-    service=spawn(binary,['--config',configPath],{cwd:root,env:{...process.env,EX_AGENT_TEST_SERVICE_TOKEN:token,EX_AGENT_TEST_WORKER_TOKEN:workerToken},stdio:['ignore','pipe','pipe']});
+    service=spawn(binary,['--config',configPath],{cwd:root,env:{...process.env,EX_AGENT_TEST_SERVICE_TOKEN:token,EX_AGENT_TEST_WORKER_TOKEN:workerToken,EX_AGENT_TEST_RESPONSES_TOKEN:responsesToken},stdio:['ignore','pipe','pipe']});
     service.stdout.on('data',chunk=>{serviceLog=(serviceLog+chunk.toString()).slice(-12000);});
     service.stderr.on('data',chunk=>{serviceLog=(serviceLog+chunk.toString()).slice(-12000);});
     await poll(async()=>{
@@ -1461,6 +1480,60 @@ async function main() {
         }
       }finally{for(const control of parallelControls.values())control.finish();observed.stop();phoneObserved.stop();}
     });
+    await run('model-context-usage',async()=>{
+      await preferences(desktop,'en','light');
+      const catalog=(await api(context,'/api/v1/catalog')).value;
+      assert.deepEqual(catalog.connections.filter(c=>c.id.startsWith('reason-')).map(c=>({id:c.id,effort:c.reasoning_effort})).sort((a,b)=>a.id.localeCompare(b.id)),[{id:'reason-high',effort:'high'},{id:'reason-low',effort:'low'}]);
+      const low=await createConversation(desktop,'reason-low','basic');
+      assert.match(await desktop.getByTestId('effort-control').innerText(),/Low/);
+      const first=await prompt(desktop,low,'Test the low reasoning preset.');
+      assert.equal(first.state,'completed');
+      assert.equal(responsesRequests.at(-1).effort,'low');
+      const draft='Keep this draft when creating a high-effort session.';
+      await desktop.getByTestId('prompt').fill(draft);
+      const observed=observePosts(desktop);
+      try{
+        await desktop.getByTestId('effort-control').click();
+        assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'composer-picker');
+        await choice(desktop,'reason-high').click();
+        await desktop.getByTestId('session-model').waitFor({state:'visible'});
+        assert.equal(await desktop.getByTestId('session-model').inputValue(),'reason-high');
+        assert.ok((await desktop.getByTestId('task-preview').innerText()).includes(draft));
+        assert.equal(observed.requests.length,0,'Selecting an effort mutated the existing conversation');
+        await desktop.getByTestId('create-session').click();
+        const high=await createdSession(desktop,low);
+        assert.equal((await sessionConfig(context,low)).connection,'reason-low');
+        assert.equal((await sessionConfig(context,high)).connection,'reason-high');
+        await poll(()=>desktop.getByTestId('prompt').inputValue(),value=>value===draft,'Inherited draft was not retained');
+        const result=await prompt(desktop,high,'Test the high reasoning preset.');
+        assert.equal(responsesRequests.at(-1).effort,'high');
+        const history=await eventHistory(context,high),plan=history.events.filter(e=>e.event.kind==='context_prepared').at(-1).event;
+        assert.equal(plan.planning_window_tokens,4000000);assert.equal(plan.reserved_output_tokens,1024);
+        assert.equal(plan.estimate.source,'estimated');assert.equal(result.report.stats.reported_total_tokens,168);
+        await desktop.getByTestId('usage-control').click();
+        const summary=desktop.locator('#modal').getByTestId('run-usage-summary');
+        await summary.waitFor({state:'visible'});
+        assert.equal(await summary.getByTestId('latest-input-tokens').innerText(),'123');
+        assert.equal(await summary.getByTestId('latest-output-tokens').innerText(),'45');
+        assert.equal(await summary.getByTestId('latest-total-tokens').innerText(),'168');
+        assert.equal(await summary.getByTestId('run-total-tokens').innerText(),'168');
+        assert.equal(await summary.getByTestId('planning-window').innerText(),'4,000,000');
+        assert.ok((await summary.getByTestId('planning-percent').innerText()).endsWith('%'));
+        await assertLayout(desktop);
+        await screenshot(desktop,'ex-agent-desktop-model-context-usage-en-light.png','en','light');
+        await closeModal(desktop);
+        await selectConversation(mobile,high);await mobile.getByTestId('mobile-conversation').click();await preferences(mobile,'en','light');
+        await mobile.setViewportSize({width:320,height:568});
+        await assertReachable(mobile,mobile.getByTestId('usage-control'),'Phone context usage');
+        await mobile.getByTestId('usage-control').click();
+        await assertLayout(mobile);
+        await assertReachable(mobile,mobile.locator('#modal .modal-header [data-action="close-modal"]'),'Phone close usage');
+        await closeModal(mobile);await mobile.setViewportSize({width:390,height:844});
+        assert.equal(observed.requests.filter(r=>r.path.endsWith('/runs')).length,1,'Read-only usage generated another task');
+        await selectConversation(desktop,low);
+        assert.equal(await desktop.getByTestId('prompt').inputValue(),draft);
+      }finally{observed.stop();}
+    });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');
       await desktop.getByTestId('toggle-navigation').click();
@@ -1491,7 +1564,7 @@ async function main() {
       await desktop.getByTestId('prompt').press('Control+k');await desktop.locator('#command-search').fill('Review workspace');await desktop.locator('#command-search').press('Enter');
       await desktop.waitForFunction(id=>new URLSearchParams(location.hash.slice(1)).get('session')===id,mainSession);
       assert.equal(await desktop.getByTestId('prompt').inputValue(),'Keep this draft while navigating');
-      await preferences(desktop,'zh','dark');await screenshot(desktop,'ex-agent-desktop-conversation-zh-dark.png','zh','dark');
+      await preferences(desktop,'zh','dark');await assertLayout(desktop,{composer:true});
       await selectConversation(mobile,mainSession);
       await mobile.waitForFunction(()=>document.querySelector('[data-testid="transcript"]').textContent.includes('/recover'));
       await assertLayout(mobile,{composer:true});

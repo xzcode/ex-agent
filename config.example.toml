@@ -31,6 +31,9 @@ model = "deterministic"
 [connections.openai]
 provider = "openai_responses"
 model = "YOUR_OPENAI_MODEL"
+# reasoning_effort = "medium" # optional; confirm the model accepts this value
+# Create separately named allowed connections for other effort choices.
+# The selected connection remains fixed for the life of the session.
 [connections.openai.http]
 base_url = "https://api.openai.com/v1/"
 api_key_env = "OPENAI_API_KEY"

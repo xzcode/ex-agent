@@ -7,15 +7,41 @@ use std::collections::{HashMap, HashSet};
 
 pub const PROTOCOL_VERSION: &str = "openai-responses-v1";
 
+/// Valid wire values; actual model support is chosen by the host operator.
+pub fn valid_reasoning_effort(value: &str) -> bool {
+    matches!(
+        value,
+        "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+    )
+}
+
 pub struct ResponsesProvider {
     transport: HttpTransport,
+    reasoning_effort: Option<String>,
 }
 impl ResponsesProvider {
     pub fn new(transport: HttpTransport) -> Self {
-        Self { transport }
+        Self {
+            transport,
+            reasoning_effort: None,
+        }
+    }
+    pub fn with_reasoning_effort(mut self, effort: &str) -> Result<Self, ModelError> {
+        if !valid_reasoning_effort(effort) {
+            return Err(ModelError::new(
+                ErrorKind::InvalidRequest,
+                "invalid Responses reasoning effort",
+            ));
+        }
+        self.reasoning_effort = Some(effort.into());
+        Ok(self)
     }
     pub fn request_body(&self, request: &ModelRequest) -> Result<Value, ModelError> {
-        request_body(request)
+        let mut body = request_body(request)?;
+        if let Some(effort) = &self.reasoning_effort {
+            body["reasoning"] = json!({"effort": effort});
+        }
+        Ok(body)
     }
 }
 impl ModelProvider for ResponsesProvider {
@@ -36,7 +62,7 @@ impl ModelProvider for ResponsesProvider {
                 return Err(ModelError::cancelled());
             }
             self.capabilities().validate(request)?;
-            let body = request_body(request)?;
+            let body = self.request_body(request)?;
             let mut stream = ResponsesStream::new(request);
             self.transport
                 .stream("responses", &[], &[], &body, cancellation, &mut |event| {

@@ -875,3 +875,23 @@ button,input,textarea,select,summary{touch-action:manipulation}
 .task-board-row>.board-pending{color:var(--warning);border-color:var(--border)}
 .task-board-row>svg{width:12px;height:12px;color:var(--muted);flex-shrink:0}
 @media(max-width:760px){.task-board-trigger{min-height:40px;font-size:12px}.task-board-modal .modal-body{padding:9px 14px 14px}.task-board-summary{gap:5px}.task-board-summary>div{padding:8px}.task-board-summary strong{font-size:19px}.task-board-summary span{font-size:10px}.task-board-filters{grid-template-columns:1fr;gap:5px}.task-board-row{min-height:48px;gap:6px;padding:8px}.task-board-row-main strong{font-size:12px}}
+
+/* M54: host-bound reasoning presets and transparent context accounting. */
+.composer-scope .effort-control,.composer-scope .usage-control{flex:0 0 auto;min-width:0}
+.composer-scope .effort-control{max-width:110px}
+.composer-scope .usage-control{padding-right:4px}
+.composer-scope #environment-control{flex:0 1 auto}
+.composer-scope .execution-location{flex:1 1 auto;justify-content:flex-end}
+.run-usage-modal{width:min(520px,calc(100% - 24px))}
+.run-usage-modal .modal-body{min-height:0;overflow:auto;padding-top:8px}
+.usage-section{border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.usage-section h3{margin:15px 0 8px;font-size:12px;font-weight:600;color:var(--text)}
+.usage-section h3:first-child{margin-top:0}
+.usage-section .info-row{gap:10px}
+.usage-section .info-row>span:last-child{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0;max-width:50%}
+.usage-section p{font-size:11px;line-height:1.65}
+.usage-meter{height:7px;background:var(--hover);border-radius:6px;overflow:hidden;margin:9px 0 2px}
+.usage-meter>span{display:block;height:100%;background:var(--accent);border-radius:6px}
+.usage-percent{text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.usage-method{font-family:monospace;overflow-wrap:anywhere}
+@media(max-width:760px){.composer-scope .effort-control{max-width:90px;padding:5px}.composer-scope .usage-control{padding:5px;min-height:32px}.composer-scope .execution-location{min-width:13px}.composer-scope .execution-location>span{display:none}.composer-scope #environment-control{max-width:48%}.run-usage-modal .modal-body{padding:8px 14px 12px}.usage-section{padding:10px}.usage-section .info-row{font-size:12px}}

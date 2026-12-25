@@ -178,6 +178,11 @@ pub enum RuntimeEventKind {
     ContextPrepared {
         estimate: TokenEstimate,
         compacted_turns: usize,
+        // Additive event-v2 metadata; old persisted events remain readable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        planning_window_tokens: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reserved_output_tokens: Option<u64>,
     },
     RetryWaiting {
         delay_ms: u64,
@@ -1193,6 +1198,13 @@ impl Runtime {
                 .emit(RuntimeEventKind::ContextPrepared {
                     estimate: plan.estimate,
                     compacted_turns: plan.compacted_turns,
+                    planning_window_tokens: self.config.context.window_tokens,
+                    reserved_output_tokens: Some(
+                        self.config
+                            .context
+                            .reserve_output_tokens
+                            .max(request.options.max_output_tokens.unwrap_or(0)),
+                    ),
                 })
                 .map_err(failed)?;
             events

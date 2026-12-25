@@ -214,6 +214,7 @@ fn request_serializes_outputs_and_cap_without_vendor_fields_in_protocol() {
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["name"], "add");
     assert_eq!(body["parallel_tool_calls"], false);
+    assert!(body.get("reasoning").is_none());
 }
 
 #[tokio::test]
@@ -304,7 +305,9 @@ async fn shared_runtime_completes_dependent_tools_over_local_http() {
         Auth::None,
     )
     .unwrap();
-    let provider = ResponsesProvider::new(transport);
+    let provider = ResponsesProvider::new(transport)
+        .with_reasoning_effort("high")
+        .unwrap();
     let req = request();
     let mut runtime = agent_core::Runtime::new(
         req.model,
@@ -330,6 +333,9 @@ async fn shared_runtime_completes_dependent_tools_over_local_http() {
     assert_eq!(report.stats.reported_total_tokens, 45);
     let requests = server.await.unwrap();
     assert_eq!(requests.len(), 3);
+    for body in &requests {
+        assert_eq!(body["reasoning"]["effort"], "high");
+    }
     assert_eq!(requests[1]["input"][3]["call_id"], "call_fixture_1");
     assert_eq!(
         requests[2]["input"][4]["encrypted_content"],

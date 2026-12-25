@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, projectRunUsage, configuredReasoningEffort, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -813,15 +813,28 @@ function exAgentApp() {
     state.modalContext.returnControl={id:state.selectedId,auth:state.authEpoch,key,part,scope:source?.closest('#inspector-content')?'#inspector-content':'#transcript'};
     modal.classList.add('tool-output-modal');
   }
+  function effortText(connection) {
+    const effort=configuredReasoningEffort(connection);
+    return effort?t('effort_'+effort):t('effortDefault');
+  }
+  function modelVariants(connection) {
+    if(connection?.provider!=='openai_responses')return [];
+    const matching=(state.catalog?.connections??[]).filter(item=>item.provider===connection.provider&&item.model===connection.model);
+    return matching.some(configuredReasoningEffort)?matching:[];
+  }
+  function modelConnectionLabel(connection) {
+    return connection.model+' · '+connection.id+(connection.provider==='mock'?' · '+t('demoModel'):connection.provider==='openai_responses'?' · '+effortText(connection):'');
+  }
   function renderComposer() {
     if(!$('#prompt'))return;
     const current=entry(),config=current?.config,selected=Boolean(state.selectedId);
     const suggested=selected?config:availableContext(null,state.composerContext??rememberedContext).config;
     const connection=state.catalog?.connections.find(c=>c.id===suggested?.connection);
     const model=connection?.model||suggested?.connection||t('chooseModel');
+    const effort=configuredReasoningEffort(connection);
     setHtml($('#model-control'),`${icon('spark')}<span>${h(model)}</span>${icon('chevronDown')}`);
     $('#model-control').disabled=!state.catalog||state.busy||(selected&&!config);$('#model-control').title=model+' · '+t(selected?'newWithSettings':'chooseModel');
-    $('#model-control').setAttribute('aria-label',t(selected?'newWithSettings':'chooseModel')+': '+model);
+    $('#model-control').setAttribute('aria-label',t(selected?'newWithSettings':'chooseModel')+': '+model+(effort?' · '+effortText(connection):''));
     const profileControl=$('#profile-control');
     setHtml(profileControl,`${icon(suggested?.profile==='coding'?'code':suggested?.profile==='office'?'file':'chat')}<span>${h(suggested?.profile?t(suggested.profile):t('chooseProfile'))}</span>${icon('chevronDown')}`);
     profileControl.disabled=!state.catalog||state.busy||(selected&&!config);profileControl.title=t(selected?'newWithSettings':'chooseProfile');
@@ -845,6 +858,27 @@ function exAgentApp() {
     const environment=sessionEnvironment({config:suggested}),environmentLabel=suggested?.workspace||suggested?.worker||t('noWorkspace');
     const context=`<button type="button" id="environment-control" class="context-control" data-action="composer-picker" data-kind="environment" data-testid="composer-environment" title="${h(environmentLabel+' · '+t(selected?'newWithSettings':'chooseEnvironment'))}" aria-label="${h(t('chooseEnvironment')+': '+environmentLabel)}" ${!state.catalog||state.busy||(selected&&!config)?'disabled':''}>${icon(suggested?.worker?'globe':'folder')}<span>${h(environment.kind==='general'?t('noWorkspace'):environmentName(environment))}</span>${icon('chevronDown')}</button><span class="execution-location" title="${h(suggested?.worker||location.origin)}">${icon(suggested?.worker?'globe':'monitor')}<span>${label(suggested?.worker?'worker':'currentService')}</span></span>`;
     setHtml($('#composer-context'),context);
+    const variants=modelVariants(connection);
+    const contextNode=$('#composer-context');
+    if(variants.length){
+      const effortControl=document.createElement('button');
+      effortControl.type='button';effortControl.className='context-control effort-control';effortControl.id='effort-control';effortControl.dataset.action='composer-picker';effortControl.dataset.kind='effort';effortControl.dataset.testid='effort-control';
+      effortControl.disabled=state.busy;effortControl.title=t('reasoningEffort')+': '+effortText(connection)+' · '+connection.id;
+      effortControl.setAttribute('aria-label',effortControl.title);
+      effortControl.innerHTML=icon('spark')+'<span>'+h(effortText(connection))+'</span>'+icon('chevronDown');
+      // The context HTML cache is owned by setHtml. Replace only the control
+      // from an unchanged base render, never duplicate it.
+      const existing=contextNode.querySelector('#effort-control');
+      if(existing){if(existing.outerHTML!==effortControl.outerHTML)existing.replaceWith(effortControl);}
+      else contextNode.insertBefore(effortControl,contextNode.querySelector('.execution-location'));
+    }else contextNode.querySelector('#effort-control')?.remove();
+    if(selected&&!contextNode.querySelector('#usage-control')){
+      const usageControl=document.createElement('button');
+      usageControl.type='button';usageControl.id='usage-control';usageControl.className='context-control usage-control';usageControl.dataset.action='run-usage';usageControl.dataset.testid='usage-control';usageControl.title=t('contextUsage');
+      usageControl.setAttribute('aria-label',t('contextUsage'));
+      usageControl.innerHTML=icon('activity')+'<span>'+label('usageShort')+'</span>';
+      contextNode.append(usageControl);
+    }else if(!selected)contextNode.querySelector('#usage-control')?.remove();
     const demo=$('#demo-note');demo.hidden=connection?.provider!=='mock';demo.textContent=t('demoNotice');
     setHtml($('#composer-suggestions'),selected?'':[['code','code'],['office','file'],['ask','spark']].map(([kind,iconName])=>`<button type="button" class="suggestion" data-action="suggestion" data-kind="${kind}" title="${label(kind+'SuggestionBody')}">${icon(iconName)}<span>${label(kind+'Suggestion')}</span></button>`).join(''));
     updateComposerHints();updateSendAvailability();
@@ -891,7 +925,34 @@ function exAgentApp() {
       ${runDiagnostics(projection)}
     </section>`;
   }
+  function usageHtml(projection) {
+    const usage=projectRunUsage(projection),plan=usage.planning,latest=usage.latest,total=usage.runTotal;
+    const number=value=>Number.isSafeInteger(value)&&value>=0?new Intl.NumberFormat(language).format(value):t('usageUnknown');
+    const row=(name,value,testId='')=>'<div class="info-row"><span>'+label(name)+'</span><span'+(testId?' data-testid="'+testId+'"':'')+'>'+h(number(value))+'</span></div>';
+    const ratio=plan?.ratio;
+    const percentage=Number.isFinite(ratio)?Math.round(ratio*1000)/10:null;
+    const bar=percentage!==null?'<div class="usage-meter" role="meter" aria-label="'+label('planningOccupancy')+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.min(100,Math.max(0,percentage))+'"><span style="width:'+Math.min(100,Math.max(0,percentage))+'%"></span></div><div class="usage-percent" data-testid="planning-percent">'+h(percentage.toFixed(1))+'%</div>':'';
+    return '<div class="usage-section" data-testid="run-usage-summary" data-run-id="'+h(projection.runId??'')+'"><h3>'+label('planningContext')+'</h3>'+
+      (plan?row('estimatedInput',plan.tokens,'estimated-input')+row('planningWindow',plan.window,'planning-window')+row('reservedOutput',plan.reserve)+row('planningInputBudget',plan.inputBudget)+bar+row('compactedTurns',plan.compactedTurns)+(plan.method?'<p class="small muted usage-method">'+h(plan.method)+'</p>':''):'<p class="small muted">'+label('usageNoEstimate')+'</p>')+
+      '<p class="small muted">'+label('planningScope')+'</p><h3>'+label('latestAttemptUsage')+(usage.attempt!==null?' · #'+h(usage.attempt):'')+'</h3>'+
+      (latest?row('inputTokens',latest.input,'latest-input-tokens')+row('outputTokens',latest.output,'latest-output-tokens')+row('totalTokens',latest.total,'latest-total-tokens')+row('cachedTokens',latest.cached)+row('reasoningTokens',latest.reasoning):'<p class="small muted">'+label('usageNoReported')+'</p>')+
+      '<p class="small muted">'+label('usageSubsets')+'</p><h3>'+label('runReportedTotal')+'</h3>'+
+      (total?row(total.partial?'partialReportedTotal':'totalTokens',total.tokens,'run-total-tokens')+(total.partial?'<p class="small muted">'+h(t('usagePartial',{missing:total.missing,incomplete:total.incomplete}))+'</p>':''):'<p class="small muted">'+label('usageNoRunTotal')+'</p>')+'</div>';
+  }
+  function showRunUsage() {
+    if(!state.selectedId)return;
+    const context={id:state.selectedId,auth:state.authEpoch,selection:state.selectionEpoch};
+    showModal('run-usage',t('contextUsage'),'<div id="run-usage-modal-content"></div>',{footer:button('close-modal','close'),focus:'.modal-header [data-action="close-modal"]',context});
+    modal.classList.add('run-usage-modal');renderRunUsage();
+  }
+  function renderRunUsage() {
+    if(!modal.open||modal.dataset.kind!=='run-usage')return;
+    const context=state.modalContext;
+    if(context?.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch){closeModal(false);return;}
+    setHtml($('#run-usage-modal-content'),usageHtml(currentProjection()));
+  }
   function renderInspector() {
+    renderRunUsage();
     const target=$('#inspector-content');if(!target)return;
     const openDetails=new Set([...target.querySelectorAll('details[open]')].map(node=>node.dataset.toolId??node.dataset.diagnosticKey));
     const show=html=>{setHtml(target,html);for(const node of target.querySelectorAll('details:not(.change-record)'))if(openDetails.has(node.dataset.toolId??node.dataset.diagnosticKey))node.open=true;};
@@ -954,10 +1015,11 @@ function exAgentApp() {
     const report=projection.report;
     const stats=report?.stats??{};
     const statNumber=value=>Number.isSafeInteger(value)?new Intl.NumberFormat(language).format(value):t('usageUnknown');
-    const usageKnown=stats.unreported_attempts===0&&stats.incomplete_usage_attempts===0;
+
     show(`${runOverview(projection)}<div class="info-card"><h3>${label('taskState')}</h3>${view?pill(view.state):label('phase_synchronizing')}<p>${label(view?.cleanup_confirmed?'cleanupConfirmed':'cleanupPending')}</p></div>
       <div class="info-card"><h3>${label('scopeDetails')}</h3><div class="info-label">${label('model')}</div><div class="info-value">${h(config?.connection??t('usageUnknown'))}</div><div class="info-label">${label('profile')}</div><div class="info-value">${h(config?t(config.profile):t('usageUnknown'))}</div><div class="info-label">${label('environment')}</div><div class="info-value mono">${h(config?.workspace||config?.worker||t('noWorkspace'))}</div></div>
-      <div class="info-card"><h3>${label('results')}</h3>${report?`<div class="info-row"><span>${label('time')}</span><span>${Number.isFinite(Number(report.elapsed_ms))?(Number(report.elapsed_ms)/1000).toFixed(1)+' s':label('usageUnknown')}</span></div><div class="info-row"><span>${label('requests')}</span><span>${h(statNumber(stats.attempts))}</span></div><div class="info-row"><span>${label('inputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_input_tokens:undefined))}</span></div><div class="info-row"><span>${label('outputTokens')}</span><span>${h(statNumber(usageKnown?stats.reported_output_tokens:undefined))}</span></div>`:`<p>${label('noReport')}</p>`}</div>
+      <div class="info-card"><h3>${label('results')}</h3>${report?`<div class="info-row"><span>${label('time')}</span><span>${Number.isFinite(Number(report.elapsed_ms))?(Number(report.elapsed_ms)/1000).toFixed(1)+' s':label('usageUnknown')}</span></div><div class="info-row"><span>${label('requests')}</span><span>${h(statNumber(stats.attempts))}</span></div>`:`<p>${label('noReport')}</p>`}</div>
+      ${usageHtml(projection)}
       <p class="result-scope">${label('fixedBinding')}</p>`);
   }
   function showModal(kind,title,body,{subtitle='',footer='',focus,context=null,anchor=null}={}) {
@@ -1049,17 +1111,20 @@ function exAgentApp() {
     renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();resizeComposer();$('#prompt')?.focus();
   }
   function showComposerPicker(kind) {
-    if(!['model','profile','environment'].includes(kind)||!state.catalog||state.busy)return;
-    if(state.selectedId){createOptions(null,{inheritCurrent:true});return;}
-    saveDraft();const defaults=availableContext(null,state.composerContext??rememberedContext),config=defaults.config;
+    if(!['model','profile','environment','effort'].includes(kind)||!state.catalog||state.busy)return;
+    if(state.selectedId&&kind!=='effort'){createOptions(null,{inheritCurrent:true});return;}
+    saveDraft();const defaults=availableContext(null,state.composerContext??rememberedContext),config=state.selectedId?entry()?.config:defaults.config;
     if(!config)return;
-    const options=kind==='model'?state.catalog.connections.map(connection=>({value:connection.id,title:connection.model,description:connection.id+' · '+connection.provider+(connection.provider==='mock'?' · '+t('demoModel'):''),icon:'spark'}))
+    const currentConnection=state.catalog.connections.find(connection=>connection.id===config.connection);
+    const pickerTitle=kind==='model'?'chooseModel':kind==='profile'?'chooseProfile':kind==='effort'?'reasoningEffort':'chooseEnvironment';
+    const options=kind==='model'?state.catalog.connections.map(connection=>({value:connection.id,title:connection.model,description:modelConnectionLabel(connection),icon:'spark'}))
+      :kind==='effort'?modelVariants(currentConnection).map(connection=>({value:connection.id,title:effortText(connection),description:connection.model+' · '+connection.id,icon:'spark'}))
       :kind==='profile'?state.catalog.profiles.map(profile=>({value:profile,title:t(profile),description:t('profileHelp_'+profile),icon:profile==='coding'?'code':profile==='office'?'file':'chat'}))
       :[...(config.profile==='basic'?[{value:'none',title:t('noWorkspace'),description:t('noWorkspaceHelp'),icon:'chat'}]:[]),...state.catalog.workspaces.map(path=>({value:'workspace:'+path,title:environmentName({kind:'workspace',value:path}),description:path,icon:'folder'})),...state.catalog.workers.map(worker=>({value:'worker:'+worker,title:worker,description:t('workerLocationHelp'),icon:'globe'}))];
-    const selected=kind==='model'?config.connection:kind==='profile'?config.profile:defaults.environment;
-    const context={kind,config,options,selected,auth:state.authEpoch,selection:state.selectionEpoch,sourceSessionId:null};
+    const selected=['model','effort'].includes(kind)?config.connection:kind==='profile'?config.profile:defaults.environment;
+    const context={kind,config,options,selected,auth:state.authEpoch,selection:state.selectionEpoch,sourceSessionId:state.selectedId};
     const searchable=kind!=='profile';
-    showModal('composer-picker',t(kind==='model'?'chooseModel':kind==='profile'?'chooseProfile':'chooseEnvironment'),`${searchable?`<div class="picker-search">${icon('search')}<input id="picker-search" data-testid="composer-picker-search" type="search" aria-label="${label('contextSearch')}" placeholder="${label('contextSearch')}" autocomplete="off" aria-controls="picker-options"></div>`:''}<div id="picker-options" class="picker-options" role="listbox" aria-label="${label(kind==='model'?'chooseModel':kind==='profile'?'chooseProfile':'chooseEnvironment')}"></div><p class="small muted picker-help">${label('hostConfiguration')}</p>`,{focus:'.modal-header [data-action="close-modal"]',context,anchor:kind==='model'?'#model-control':kind==='profile'?'#profile-control':'#environment-control'});
+    showModal('composer-picker',t(pickerTitle),`${searchable?`<div class="picker-search">${icon('search')}<input id="picker-search" data-testid="composer-picker-search" type="search" aria-label="${label('contextSearch')}" placeholder="${label('contextSearch')}" autocomplete="off" aria-controls="picker-options"></div>`:''}<div id="picker-options" class="picker-options" role="listbox" aria-label="${label(pickerTitle)}"></div><p class="small muted picker-help">${label('hostConfiguration')}</p>`,{focus:'.modal-header [data-action="close-modal"]',context,anchor:kind==='model'?'#model-control':kind==='profile'?'#profile-control':kind==='effort'?'#effort-control':'#environment-control'});
     const render=()=>{
       if(state.modalContext!==context)return;
       const needle=$('#picker-search')?.value.trim().toLocaleLowerCase()??'';
@@ -1082,13 +1147,19 @@ function exAgentApp() {
     const context=state.modalContext;
     if(!modal.open||modal.dataset.kind!=='composer-picker'||!context||state.busy||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch||state.selectedId!==context.sourceSessionId||!context.options.some(option=>option.value===value))return;
     const candidate={...context.config};
-    if(context.kind==='model')candidate.connection=value;
+    if(context.kind==='effort'&&state.selectedId){
+      if(value===candidate.connection){closeModal();return;}
+      closeModal();
+      createOptions(null,{inheritCurrent:true,preferredConnection:value});
+      return;
+    }
+    if(['model','effort'].includes(context.kind))candidate.connection=value;
     else if(context.kind==='profile')candidate.profile=value;
     else{candidate.workspace=value.startsWith('workspace:')?value.slice(10):null;candidate.worker=value.startsWith('worker:')?value.slice(7):null;}
     storeComposerContext(availableContext(null,candidate).config);
     closeModal();renderComposer();resizeComposer();
   }
-  function createOptions(preferredProfile=null,{submitDraft=false,inheritCurrent=false}={}) {
+  function createOptions(preferredProfile=null,{submitDraft=false,inheritCurrent=false,preferredConnection=null}={}) {
     const catalog=state.catalog;if(!catalog){notify(t('networkError'));return;}
     if(!catalog.connections.length){notify(t('noAvailableModel'));return;}
     saveDraft();
@@ -1096,11 +1167,12 @@ function exAgentApp() {
     const draft=typeof state.drafts[sourceKey]==='string'?state.drafts[sourceKey]:'';
     const source=entry()?.config??state.composerContext??rememberedContext;
     const defaults=availableContext(preferredProfile,source),chosen=defaults.config;
+    if(preferredConnection&&catalog.connections.some(c=>c.id===preferredConnection))chosen.connection=preferredConnection;
     const context={id:newId('session'),auth:state.authEpoch,selection:state.selectionEpoch,sourceSessionId:state.selectedId,sourceKey,draft,submitDraft:submitDraft&&Boolean(draft.trim()),submitAttempted:false};
     const body=`<form id="new-session-form">
       ${draft?`<div class="task-preview" data-testid="task-preview"><strong>${label(context.submitDraft?'taskToSend':'draftForNewSession')}</strong><pre>${h(draft.slice(0,4000))}</pre>${draft.length>4000?`<p class="small muted">${label('previewTruncated')}</p>`:''}</div>`:''}
       ${source?`<p class="small muted readable" data-testid="context-defaults">${label(defaults.fallback?'contextUnavailable':'contextRemembered')}</p>`:''}
-      <div class="field"><label for="session-model">${label('model')}</label><select id="session-model" data-testid="session-model">${catalog.connections.map(c=>`<option value="${h(c.id)}" ${c.id===chosen.connection?'selected':''}>${h(c.model)} · ${h(c.id)}${c.provider==='mock'?' · '+label('demoModel'):''}</option>`).join('')}</select></div>
+      <div class="field"><label for="session-model">${label('model')}</label><select id="session-model" data-testid="session-model">${catalog.connections.map(c=>`<option value="${h(c.id)}" ${c.id===chosen.connection?'selected':''}>${h(modelConnectionLabel(c))}</option>`).join('')}</select></div>
       <div class="field"><label for="session-profile">${label('profile')}</label><select id="session-profile" data-testid="session-profile">${catalog.profiles.map(profile=>`<option value="${h(profile)}" ${profile===chosen.profile?'selected':''}>${h(t(profile))}</option>`).join('')}</select></div>
       <div class="field"><label for="session-environment">${label('environment')}</label><select id="session-environment" data-testid="session-environment"></select><small id="environment-help"></small></div>
       <div id="create-error" class="form-error" role="alert" hidden></div>
@@ -1302,7 +1374,7 @@ function exAgentApp() {
     const panel=$('#settings-panel');panel.setAttribute('aria-labelledby','settings-tab-'+section);
     if(section==='general')panel.innerHTML=`<section class="setting-section"><h3>${label('appearance')}</h3><div class="choice-group">${[['light','sun'],['dark','moon'],['system','monitor']].map(([name,iconName])=>`<button type="button" class="choice ${theme===name?'selected':''}" data-action="set-theme" data-theme="${name}" aria-pressed="${theme===name}">${icon(iconName)}${label(name)}</button>`).join('')}</div></section><section class="setting-section"><h3>${label('language')}</h3><div class="choice-group"><button type="button" class="choice ${language==='zh'?'selected':''}" data-action="set-language" data-language="zh" aria-pressed="${language==='zh'}">简体中文</button><button type="button" class="choice ${language==='en'?'selected':''}" data-action="set-language" data-language="en" aria-pressed="${language==='en'}">English</button></div></section><div class="preference-row"><div><label for="send-mode">${label('sendMode')}</label><p id="send-mode-help" class="preference-description"></p></div><div class="field"><select id="send-mode" data-testid="send-mode" aria-describedby="send-mode-help">${[['modifier','sendModeModifier'],['enter','sendModeEnter']].map(([value,name])=>`<option value="${value}" ${value===interaction.sendMode?'selected':''}>${label(name)}</option>`).join('')}</select></div></div><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
     else if(section==='reading')panel.innerHTML=`${[['chatFontSize','chat-font-size',[14,16,18]],['codeFontSize','code-font-size',[12,14,16]]].map(([key,id,sizes])=>`<div class="preference-row"><div><label for="${id}">${label(key)}</label></div><div class="field"><select id="${id}" data-testid="${id}">${sizes.map(size=>`<option value="${size}" ${size===interaction[key]?'selected':''}>${h(t('fontPixels',{size}))}</option>`).join('')}</select></div></div>`).join('')}<div class="reading-preview" data-testid="reading-preview"><h3>${label('readingPreview')}</h3><p>${label('readingPreviewBody')}</p></div><pre class="reading-code-preview" data-testid="reading-code-preview"><code>${h('const task = { status: "ready" };\nconsole.log(task.status);')}</code></pre><p class="preference-description">${label('readingScopeHelp')}</p><p>${button('reset-reading','readingDefaults',{testId:'reset-reading'})}</p><p class="preference-description">${label('preferenceScopeHelp')}</p>`;
-    else if(section==='models')panel.innerHTML=`<section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}</small></div></div>`).join('')}</div><p class="preference-description">${label('hostConfiguration')}</p></section>`;
+    else if(section==='models')panel.innerHTML=`<section class="setting-section"><h3>${label('manageModels')}</h3><div class="model-list">${(state.catalog?.connections??[]).map(c=>`<div>${icon('spark')}<div><strong>${h(c.model)}</strong><small>${h(c.id)} · ${h(c.provider==='mock'?t('demoModel'):c.provider)}${configuredReasoningEffort(c)?' · '+h(effortText(c)):''}</small></div></div>`).join('')}</div><p class="preference-description">${label('hostConfiguration')}</p></section>`;
     else panel.innerHTML=`<section class="setting-section"><h3>${label('about')} EX Agent</h3><p class="preference-description">${label('aboutBody')}</p><div class="info-row"><span>${label('version')}</span><span>${h(state.version)}</span></div><div class="info-row"><span>${label('source')}</span><span>${h(location.origin)}</span></div><a href="https://github.com/xzcode/ex-agent" target="_blank" rel="noopener noreferrer" class="small">GitHub · xzcode/ex-agent</a></section>`;
     panel.scrollTop=0;syncInteractionControls();
     $('#send-mode')?.addEventListener('change',event=>{
@@ -1402,6 +1474,7 @@ function exAgentApp() {
       {id:'find-conversation',label:'findConversation',description:'findActionHelp',icon:'search',enabled:selected},
       {id:'restore-prompt',label:'restorePrompt',description:'restorePromptHelp',icon:'edit',enabled:selected&&!state.historyHasMore&&!state.eventError&&!$('#prompt')?.disabled&&!$('#prompt')?.value&&state.cards.some(card=>card.kind==='user')},
       {id:'show-activity',label:'activity',description:'activityActionHelp',icon:'activity',enabled:selected},
+      {id:'run-usage',label:'contextUsage',description:'contextUsageHelp',icon:'activity',enabled:selected},
       {id:'show-results',label:'results',description:'resultsActionHelp',icon:'box',enabled:selected},
       {id:'show-changes',label:'changes',description:'changesActionHelp',icon:'diff',enabled:selected},
       {id:'command',label:'commandTitle',description:'commandActionHelp',icon:'search',enabled:true},
@@ -1425,7 +1498,7 @@ function exAgentApp() {
     if(!modal.open||!['command','composer-actions'].includes(modal.dataset.kind)||!context||context.id!==state.selectedId||context.auth!==state.authEpoch||context.selection!==state.selectionEpoch)return;
     if(!quickCommands().some(item=>item.id===id))return;
     closeModal();
-    const actions={'new-draft':newDraft,'task-board':taskBoard,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
+    const actions={'new-draft':newDraft,'task-board':taskBoard,'find-conversation':openFind,'restore-prompt':restorePrompt,'show-activity':()=>showRunPanel('activity'),'run-usage':showRunUsage,'show-results':()=>showRunPanel('results'),'show-changes':()=>showRunPanel('changes'),'command':commandPalette,'settings':settings,'show-shortcuts':showShortcuts};
     actions[id]?.();
   }
   async function sessionOptions() {
@@ -1544,7 +1617,7 @@ function exAgentApp() {
       'toggle-navigation':()=>{saveDraft();state.navigationCollapsed=!state.navigationCollapsed;state.focusRestore=null;saveLayout();renderLayout();},
       'focus-conversation':focusConversation,
       'toggle-inspector':()=>{state.focusRestore=null;if(isMobile()){state.tab=['activity','results','changes'].includes(state.tab)?'conversation':'activity';setRoute(state.selectedId,state.tab);}else state.inspector=!state.inspector;saveLayout();renderLayout();renderInspector();},
-      'open-run-activity':()=>showRunPanel('activity'),
+      'open-run-activity':()=>showRunPanel('activity'),'run-usage':showRunUsage,
       'activity-filter':()=>{if(['all','tools','model','control'].includes(target.dataset.filter)){state.activityFilter=target.dataset.filter;renderInspector();}},
       'inspector-tab':()=>{state.inspectorTab=target.dataset.tab;if(isMobile()&&['activity','results','changes'].includes(state.inspectorTab)){state.tab=state.inspectorTab;setRoute(state.selectedId,state.tab);}renderInspector();renderLayout();},
       'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){$('.shell')?.classList.add('navigation-open');return;}state.tab=tab;if(tab!=='conversation')state.inspectorTab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();},

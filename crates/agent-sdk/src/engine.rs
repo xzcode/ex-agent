@@ -445,6 +445,7 @@ impl Engine {
                     }
                     .into(),
                     model: c.model.clone(),
+                    reasoning_effort: c.reasoning_effort.clone(),
                 })
             })
             .collect();

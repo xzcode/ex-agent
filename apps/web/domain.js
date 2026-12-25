@@ -229,6 +229,52 @@ export function currentRunProjection(view, events) {
   return { runId, identity, events: currentEvents, report, phase, tools };
 }
 
+const tokenCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+const reasoningEfforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+export function configuredReasoningEffort(connection) {
+  return connection?.provider === 'openai_responses' && reasoningEfforts.has(connection.reasoning_effort) ? connection.reasoning_effort : null;
+}
+
+/** One run, one latest model attempt; snapshots must never be added together.
+ * Estimated planning units and reported provider usage have different meanings.
+ */
+export function projectRunUsage(projection) {
+  const events = projection?.events ?? [];
+  const attempt = events.findLast(item => ['context_prepared', 'model_requested'].includes(item.event.kind));
+  const matchesAttempt = item => attempt && item.step === attempt.step && item.attempt === attempt.attempt;
+  const prepared = events.findLast(item => matchesAttempt(item) && item.event.kind === 'context_prepared');
+  const estimate = prepared?.event?.estimate;
+  const inputEstimate = estimate?.source === 'estimated' ? tokenCount(estimate.tokens) : null;
+  const window = tokenCount(prepared?.event?.planning_window_tokens);
+  const reserve = tokenCount(prepared?.event?.reserved_output_tokens);
+  const inputBudget = window !== null && reserve !== null && window > reserve ? window - reserve : null;
+  const planning = inputEstimate === null ? null : {
+    tokens: inputEstimate, method: typeof estimate.method === 'string' ? estimate.method : '',
+    compactedTurns: tokenCount(prepared.event.compacted_turns), window, reserve, inputBudget,
+    ratio: inputBudget !== null ? inputEstimate / inputBudget : null
+  };
+  // The last actual usage-bearing event for this attempt is authoritative for the
+  // display snapshot. A newer unknown or estimated usage does not imply zero.
+  const observed = events.findLast(item => matchesAttempt(item) && (
+    (item.event.kind === 'model' && item.event.event?.kind === 'usage_updated') ||
+    item.event.kind === 'model_turn_received' || (item.event.kind === 'model_failed' && item.event.error?.usage)
+  ));
+  const usage = observed?.event.kind === 'model' ? observed.event.event.usage :
+    observed?.event.kind === 'model_turn_received' ? observed.event.turn?.usage : observed?.event.error?.usage;
+  const latest = usage?.source === 'reported' ? {
+    input: tokenCount(usage.input_tokens), output: tokenCount(usage.output_tokens),
+    total: tokenCount(usage.total_tokens), cached: tokenCount(usage.cached_input_tokens),
+    reasoning: tokenCount(usage.reasoning_tokens)
+  } : null;
+  if (latest && latest.total === null && latest.input !== null && latest.output !== null) latest.total = tokenCount(latest.input + latest.output);
+  const stats = projection?.report?.stats;
+  const attempts = tokenCount(stats?.attempts), missing = tokenCount(stats?.unreported_attempts), incomplete = tokenCount(stats?.incomplete_usage_attempts);
+  const total = tokenCount(stats?.reported_total_tokens);
+  const runTotal = attempts !== null && attempts > 0 && missing !== null && incomplete !== null && total !== null && (missing < attempts || total > 0)
+    ? { tokens: total, partial: missing > 0 || incomplete > 0, missing, incomplete } : null;
+  return {planning, latest, runTotal, attempt: tokenCount(attempt?.attempt)};
+}
+
 function currentRunPhase(view, events, report, runId, tools) {
   if (!view) return 'synchronizing';
   if (view.state === 'unknown') return 'unknown';

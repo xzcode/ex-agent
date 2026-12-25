@@ -113,6 +113,8 @@ pub struct ConnectionInfo {
     pub id: String,
     pub provider: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
 /// Safe display metadata. Credentials, endpoints and environment are never exposed.
 #[derive(Clone, Debug, Serialize, Deserialize)]
