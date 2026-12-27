@@ -19,6 +19,17 @@ public struct ConnectionAddress: Equatable, Sendable {
     }
 
     public func allows(_ url: URL) -> Bool { Self.origin(url.absoluteString)?.origin == origin }
+
+    /// Refresh only a canonical workspace display route. Do not keep arbitrary
+    /// paths, queries, credentials or unknown fragment keys.
+    public func reloadURL(_ current: URL?) -> URL {
+        guard let current, allows(current), let parts = Self.parts(current.absoluteString),
+              parts.percentEncodedQuery == nil, ["", "/", "/index.html"].contains(parts.percentEncodedPath),
+              let fragment = parts.percentEncodedFragment,
+              fragment.range(of: #"^session=[A-Za-z0-9_-]{1,128}(&view=(conversation|details|activity|results|changes))?$"#,
+                             options: .regularExpression) != nil else { return entryURL }
+        return URL(string: entryURL.absoluteString + "#" + fragment) ?? entryURL
+    }
     public func allows(_ value: String) -> Bool { Self.origin(value)?.origin == origin }
     public static func isExternalHTTPS(_ url: URL) -> Bool { origin(url.absoluteString) != nil }
 

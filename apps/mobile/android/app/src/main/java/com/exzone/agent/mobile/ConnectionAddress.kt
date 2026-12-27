@@ -9,6 +9,15 @@ data class ConnectionAddress private constructor(val origin: String, val host: S
 
     fun allows(value: String): Boolean = originOf(value)?.origin == origin
 
+    /** Restore a display route on refresh, never an arbitrary path, query or fragment. */
+    fun reloadUrl(current: String?): String {
+        val uri = current?.takeIf { allows(it) }?.let { parseUri(it) } ?: return entryUrl
+        if (uri.rawQuery != null || uri.rawPath !in listOf("", "/", "/index.html")) return entryUrl
+        val fragment = uri.rawFragment ?: return entryUrl
+        val route = Regex("session=[A-Za-z0-9_-]{1,128}(&view=(conversation|details|activity|results|changes))?")
+        return if (route.matches(fragment)) "$entryUrl#$fragment" else entryUrl
+    }
+
     companion object {
         fun parse(value: String): ConnectionAddress? {
             val text = value.trim()

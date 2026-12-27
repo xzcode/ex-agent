@@ -915,3 +915,22 @@ button,input,textarea,select,summary{touch-action:manipulation}
 .capability-row small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .capability-row .capability-tag{font-size:10px;text-align:center;white-space:normal;max-width:44%;flex-shrink:0}
 @media(max-width:760px){.capability-modal .modal-body{padding:8px 14px 12px}.capability-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.capability-tabs button{min-height:40px}.capability-filters{grid-template-columns:1fr;gap:6px}.capability-row{padding:8px}}
+
+/* M56: adaptive desktop panes and mobile keyboard viewport. */
+.workspace.compact-detail{display:grid;grid-template-columns:minmax(0,1fr)}
+.workspace.compact-detail .chat-column{display:none}
+.workspace.compact-detail .inspector{display:flex;position:static;width:auto;min-width:0;min-height:0;border:0}
+.workspace.compact-detail .inspector-resizer{display:none}
+.workspace.compact-detail .inspector-content{width:100%;max-width:880px;margin-inline:auto}
+.workspace.compact-detail .inspector-tabs{justify-content:flex-start}
+@media(max-width:760px){
+  .mobile-navigation button:disabled{opacity:.45;cursor:default}
+  .keyboard-viewport .shell{height:var(--usable-height,100dvh)}
+  .keyboard-viewport .main{padding-bottom:0}
+  .keyboard-viewport .mobile-navigation{display:none}
+  .keyboard-viewport .sidebar{bottom:auto;height:var(--usable-height,100dvh)}
+  .keyboard-viewport .modal:not(.context-popover){max-height:calc(var(--usable-height,100dvh) - 20px)}
+  .keyboard-viewport .modal:not(.context-popover) .modal-shell{max-height:calc(var(--usable-height,100dvh) - 22px)}
+  .keyboard-viewport .composer textarea{min-height:48px;max-height:calc(var(--usable-height,100dvh) * .27)}
+  .keyboard-viewport .composer-footer,.keyboard-viewport .demo-note{display:none}
+}

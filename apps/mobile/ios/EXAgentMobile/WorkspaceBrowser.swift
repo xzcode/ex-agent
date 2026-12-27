@@ -64,7 +64,9 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     func reload() {
         guard alive else { return }
         cancelDialog(); failure = nil; loading = true
-        webView.load(URLRequest(url: address.entryURL))
+        let target = address.reloadURL(webView.url)
+        if webView.url == target { webView.reload() }
+        else { webView.load(URLRequest(url: target)) }
     }
 
     func goBack() { if alive && webView.canGoBack { webView.goBack() } }

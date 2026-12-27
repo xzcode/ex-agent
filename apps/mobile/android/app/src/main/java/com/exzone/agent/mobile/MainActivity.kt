@@ -424,7 +424,10 @@ class MainActivity : ComponentActivity() {
         cancelDialogs()
         val major = WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
         if (major != null && major < 111) { failed(R.string.webview_update); return }
-        if (webView != null) webView?.loadUrl(profile.address.entryUrl)
+        if (webView != null) webView?.let {
+            val target = profile.address.reloadUrl(it.url)
+            if (it.url == target) it.reload() else it.loadUrl(target)
+        }
         else { disposeBrowser(); createBrowser(profile); showBrowser() }
     }
 

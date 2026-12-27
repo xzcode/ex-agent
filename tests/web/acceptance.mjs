@@ -16,7 +16,7 @@ async function main() {
   const screenshotsDir=path.join(output,'screenshots');
   await fs.mkdir(screenshotsDir,{recursive:true});
   const git=(...args)=>execFileSync('git',['-c','safe.directory='+root,...args],{cwd:root,encoding:'utf8'}).trim();
-  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','tool-capability-center','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','model-context-usage','mobile-and-keyboard-layout','pagination-and-stale-modal'];
+  const required=['login-and-host-boundaries','draft-first-and-context','create-run-and-transcript','two-device-session-sync','metadata-and-archive','exact-action-approval','tool-capability-center','lost-response-receipt','pinned-session-navigation','environment-group-navigation','current-run-results','current-run-changes','conversation-reading-and-find','tool-output-and-prompt-reuse','composer-action-navigation','composer-preferences-and-draft-safety','settings-and-shortcut-discovery','reading-preferences-and-layout','parallel-task-center','model-context-usage','adaptive-navigation','mobile-and-keyboard-layout','pagination-and-stale-modal'];
   const report={schema:'ex-agent-web-acceptance/v1',commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain','--untracked-files=normal')),result:'running',real_service:true,live_provider:'not_run',model_fixture:'Built-in mock and local Chat Completions and Responses fixtures; synthetic local credential only',browser_sandbox:true,cases:required.map(name=>({name,result:'not_run'})),screenshots:[]};
   const token=randomBytes(32).toString('hex'),workerToken=randomBytes(32).toString('hex'),responsesToken=randomBytes(32).toString('hex');
   const responsesRequests=[];
@@ -1377,7 +1377,7 @@ async function main() {
         await desktop.keyboard.press('Escape');await desktop.locator('#modal').waitFor({state:'hidden'});
         await desktop.keyboard.press('Control+/');await search.waitFor({state:'visible'});
         assert.equal(await desktop.locator('#shortcut-results').evaluate(node=>node.scrollTop),0,'Reopening shortcut help did not start at the first group');
-        await screenshot(desktop,'ex-agent-desktop-shortcuts-en-light.png','en','light');
+        await assertLayout(desktop);
         await search.press('Escape');await desktop.locator('#modal').waitFor({state:'hidden'});await assertFocus('Closing shortcut help');
         await openSettings(desktop);await desktop.getByTestId('open-shortcuts').click();
         assert.equal(await desktop.locator('#modal').getAttribute('data-kind'),'shortcuts');await closeModal(desktop);await assertFocus('Closing help opened from settings');
@@ -1583,6 +1583,94 @@ async function main() {
         await selectConversation(desktop,low);
         assert.equal(await desktop.getByTestId('prompt').inputValue(),draft);
       }finally{observed.stop();}
+    });
+    await run('adaptive-navigation',async()=>{
+      await preferences(desktop,'en','light');await selectConversation(desktop,mainSession);
+      const observed=observePosts(desktop),phoneObserved=observePosts(mobile);
+      const draft='Keep the narrow-window draft across detail navigation.';
+      const route=async(page,view)=>{
+        await page.waitForFunction(({id,view})=>{
+          const p=new URLSearchParams(location.hash.slice(1));
+          return p.get('session')===id&&(p.get('view')??'conversation')===view;
+        },{id:mainSession,view});
+      };
+      try{
+        if(!(await desktop.locator('#session-search').isVisible()))await desktop.getByTestId('toggle-navigation').click();
+        await desktop.getByTestId('prompt').fill(draft);
+        await desktop.setViewportSize({width:820,height:580});
+        await desktop.locator('#inspector').waitFor({state:'hidden'});
+        await assertLayout(desktop,{composer:true});
+        await desktop.getByTestId('toggle-inspector').click();
+        await desktop.locator('.workspace.compact-detail').waitFor({state:'visible'});
+        await desktop.getByTestId('prompt').waitFor({state:'hidden'});
+        assert.equal(await desktop.getByTestId('resize-inspector').isVisible(),false);
+        await desktop.locator('[data-action="inspector-tab"][data-tab="details"]').click();
+        await route(desktop,'details');
+        await desktop.locator('[data-action="inspector-tab"][data-tab="activity"]').click();
+        await route(desktop,'activity');
+        await desktop.evaluate(()=>history.back());await route(desktop,'details');
+        await desktop.waitForFunction(()=>document.querySelector('[data-action="inspector-tab"][data-tab="details"]').getAttribute('aria-pressed')==='true');
+        await desktop.evaluate(()=>history.forward());await route(desktop,'activity');
+        await desktop.waitForFunction(()=>document.querySelector('[data-action="inspector-tab"][data-tab="activity"]').getAttribute('aria-pressed')==='true');
+        await assertLayout(desktop);
+        await screenshot(desktop,'ex-agent-desktop-narrow-detail-en-light.png','en','light');
+        await desktop.reload({waitUntil:'domcontentloaded'});
+        await desktop.locator('.workspace.compact-detail').waitFor({state:'visible'});await route(desktop,'activity');
+        await desktop.waitForFunction(()=>document.querySelector('[data-action="inspector-tab"][data-tab="activity"]').getAttribute('aria-pressed')==='true');
+        await desktop.getByTestId('toggle-inspector').click();await route(desktop,'conversation');
+        await poll(()=>desktop.getByTestId('prompt').inputValue(),value=>value===draft,'Narrow detail navigation lost draft');
+        await desktop.setViewportSize({width:1440,height:1000});
+        await desktop.getByTestId('toggle-inspector').click();
+        await desktop.locator('.workspace.inspector-open').waitFor({state:'visible'});
+        await desktop.getByTestId('prompt').waitFor({state:'visible'});
+        await assertLayout(desktop,{composer:true});
+        await desktop.getByTestId('toggle-inspector').click();
+
+        await mobile.setViewportSize({width:390,height:844});
+        await selectConversation(mobile,mainSession);await mobile.getByTestId('mobile-conversation').click();
+        await preferences(mobile,'en','light');
+        const phoneDraft='Keep the phone draft when viewing details and returning.';
+        await mobile.getByTestId('prompt').fill(phoneDraft);
+        await mobile.getByTestId('mobile-results').click();await route(mobile,'results');
+        await mobile.locator('[data-action="inspector-tab"][data-tab="details"]').click();await route(mobile,'details');
+        assert.equal(await mobile.locator('.workspace.mobile-detail').isVisible(),true);
+        assert.equal(await mobile.getByTestId('mobile-results').getAttribute('aria-current'),'page');
+        await mobile.evaluate(()=>history.back());await route(mobile,'results');
+        await mobile.waitForFunction(()=>document.querySelector('[data-action="inspector-tab"][data-tab="results"]').getAttribute('aria-pressed')==='true');
+        await mobile.evaluate(()=>history.forward());await route(mobile,'details');
+        await mobile.waitForFunction(()=>document.querySelector('[data-action="inspector-tab"][data-tab="details"]').getAttribute('aria-pressed')==='true');
+        await mobile.getByTestId('mobile-conversation').click();await route(mobile,'conversation');
+        assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);
+        await mobile.getByTestId('open-navigation').click();
+        assert.deepEqual(await mobile.evaluate(()=>({main:document.querySelector('.main').inert,sidebar:document.querySelector('.sidebar').inert,focus:document.activeElement.id})),{main:true,sidebar:false,focus:'session-navigation'});
+        await mobile.keyboard.press('Escape');
+        await mobile.waitForFunction(()=>!document.querySelector('.shell').classList.contains('navigation-open'));
+        assert.deepEqual(await mobile.evaluate(()=>({main:document.querySelector('.main').inert,sidebar:document.querySelector('.sidebar').inert})),{main:false,sidebar:true});
+        await mobile.getByTestId('prompt').focus();
+        // Chromium's synthetic visual-viewport reduction exercises the same
+        // layout event used when a platform keyboard reduces the visible area.
+        // This is not a claim of a physical keyboard/device test.
+        await mobile.evaluate(()=>{
+          Object.defineProperty(window.visualViewport,'height',{configurable:true,value:480});
+          window.visualViewport.dispatchEvent(new Event('resize'));
+        });
+        try{
+          await mobile.waitForFunction(()=>document.documentElement.classList.contains('keyboard-viewport'));
+          assert.equal(await mobile.locator('.mobile-navigation').isVisible(),false);
+          const bounds=await mobile.getByTestId('send-task').boundingBox();
+          assert.ok(bounds&&bounds.y+bounds.height<=481,'Send control extends below the reduced visual viewport');
+          assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);
+        }finally{
+          await mobile.evaluate(()=>{delete window.visualViewport.height;window.visualViewport.dispatchEvent(new Event('resize'));});
+        }
+        await mobile.locator('.mobile-navigation').waitFor({state:'visible'});
+        const previousHash=await mobile.evaluate(()=>location.hash);
+        // The skip link must focus the transcript, not navigate away from its session.
+        await mobile.locator('.skip-link').evaluate(node=>node.click());
+        assert.equal(await mobile.evaluate(()=>location.hash),previousHash);
+        assert.equal(await mobile.getByTestId('prompt').inputValue(),phoneDraft);
+        assert.equal(observed.requests.length,0);assert.equal(phoneObserved.requests.length,0);
+      }finally{observed.stop();phoneObserved.stop();await desktop.setViewportSize({width:1440,height:1000});await mobile.setViewportSize({width:390,height:844});}
     });
     await run('mobile-and-keyboard-layout',async()=>{
       await selectConversation(desktop,mainSession);await desktop.getByTestId('prompt').fill('Keep this draft while navigating');

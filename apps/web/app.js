@@ -1,4 +1,4 @@
-import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, capabilityConfig, capabilityInventory, filterCapabilityTools, projectAuthorizationHistory, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, projectRunUsage, configuredReasoningEffort, eventLabel, parseRoute, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
+import { SESSION_STATES, isActive, needsAttention, safeId, utf8Length, newId, escapeHtml as h, sessionTitle, filterSessions, sessionEnvironment, groupSessionsByEnvironment, projectTaskBoard, capabilityConfig, capabilityInventory, filterCapabilityTools, projectAuthorizationHistory, projectChanges, filterChangeRecords, projectDiffLines, validateEventPage, receiptMatches, projectEvents, currentRunProjection, projectRunActivity, projectRunUsage, configuredReasoningEffort, eventLabel, parseRoute, isDetailView, workspaceLayout, keyboardViewport, formatJson, recordObject, isPreAdmissionRefusal, toolPartText, findTranscriptMatches, normalizeInteractionPreferences, shouldSubmitComposer } from './domain.js';
 import { markdown } from './markdown.js';
 import { translator } from './i18n.js';
 
@@ -76,7 +76,7 @@ function exAgentApp() {
   const state = {
     authenticated:false,csrf:null,version:'',catalog:null,entries:[],pageCursor:null,hasMore:false,loadedPages:0,
     selectedId:initial.session,view:null,events:[],cursor:0,eventError:false,historyLimited:false,cards:[],
-    tab:initial.view,inspector:['details','activity','results','changes'].includes(initial.view)||savedLayout?.inspector===true,inspectorTab:['activity','results','changes'].includes(initial.view)?initial.view:'details',query:'',filter:'all',authEpoch:0,selectionEpoch:0,
+    tab:initial.view,inspector:isDetailView(initial.view)||savedLayout?.inspector===true,inspectorTab:isDetailView(initial.view)?initial.view:'details',query:'',filter:'all',authEpoch:0,selectionEpoch:0,
     busy:false,syncing:false,syncEpoch:0,listLoading:false,connection:'checking',lastListRefresh:0,loadError:null,
     navigationCollapsed:savedLayout?.navigationCollapsed===true,inspectorWidth:Number.isFinite(savedLayout?.inspectorWidth)?savedLayout.inspectorWidth:360,focusRestore:null,
     composerContext:readStorage('sessionStorage','ex-agent:composer-context:v1',null),homeCreate:null,createError:null,environmentGroups:[],
@@ -231,7 +231,7 @@ function exAgentApp() {
     saveDraft();
     app.innerHTML=`<div class="shell">
       <button class="navigation-backdrop" data-action="close-navigation" aria-label="${label('hideNavigation')}"></button>
-      <aside class="sidebar" aria-label="${label('sessions')}">
+      <aside id="session-navigation" class="sidebar" tabindex="-1" aria-label="${label('sessions')}">
         <div class="sidebar-top"><div class="wordmark"><img src="/icon.svg" alt=""><span>EX Agent</span></div>
           <div class="sidebar-actions">${button('new-draft','newTask',{className:'subtle',icon:'plus',testId:'new-session-sidebar'})}${iconButton('command','searchSessions','search')}</div>
         </div>
@@ -244,7 +244,7 @@ function exAgentApp() {
       </aside>
       <main class="main">
         <header class="topbar">
-          ${iconButton('open-navigation','openSessions','menu','data-layout="mobile-only" data-testid="open-navigation"')}
+          ${iconButton('open-navigation','openSessions','menu','data-layout="mobile-only" data-testid="open-navigation" aria-controls="session-navigation"')}
           ${iconButton('toggle-navigation','toggleNavigation','sidebar','data-layout="desktop-only" data-testid="toggle-navigation"')}
           <img src="/icon.svg" class="mobile-brand" alt="">
           <div class="topbar-title"><strong id="session-name">EX Agent</strong><small id="session-context">${label('tagline')}</small></div>
@@ -260,7 +260,7 @@ function exAgentApp() {
         <div id="workspace" class="workspace">
           <section class="chat-column">
             <div id="conversation-find" class="conversation-find" role="search" aria-label="${label('findConversation')}" hidden><div class="search-field">${icon('search')}<input id="conversation-find-input" data-testid="conversation-find-input" type="search" aria-label="${label('findConversation')}" placeholder="${label('findPlaceholder')}" autocomplete="off"></div><span id="find-count" class="find-count" role="status"></span>${iconButton('find-prev','previousMatch','arrow')}${iconButton('find-next','nextMatch','down')}${iconButton('close-find','close','close')}<p id="find-scope" class="find-scope"></p></div>
-            <div class="conversation-viewport"><div id="conversation" class="conversation-scroll" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
+            <div class="conversation-viewport"><div id="conversation" class="conversation-scroll" tabindex="-1" role="log" aria-label="${label('conversation')}"><div id="transcript" data-testid="transcript" class="conversation-inner"></div></div>
             <button id="jump-latest" class="jump-latest" data-action="jump-latest" hidden>${icon('down')}<span>${label('jumpLatest')}</span></button></div>
             <div class="composer-zone"><div class="composer-wrap"><div id="composer-banners"></div>
               <div id="composer-context" class="composer-context composer-scope" data-testid="composer-context"></div>
@@ -332,7 +332,7 @@ function exAgentApp() {
       await reloadSessions();
       if(epoch!==state.authEpoch)return;
       state.connection='connected';
-      if(state.selectedId){const desiredTab=parseRoute(location.hash).view;await selectSession(state.selectedId,false);state.tab=desiredTab;renderLayout();renderInspector();}else renderConversation(true);
+      if(state.selectedId){await selectSession(state.selectedId,false);const route=parseRoute(location.hash);if(epoch===state.authEpoch&&route.session===state.selectedId)applyRoutePane(route.view,true);}else renderConversation(true);
       renderHeader();renderComposer();
     }catch(error){if(error.code!=='stale_context'&&state.authenticated){state.connection='disconnected';state.loadError=failureText(error);renderConversation(true);renderHeader();renderComposer();notify(failureText(error));}}
   }
@@ -517,11 +517,39 @@ function exAgentApp() {
     writeStorage('localStorage','ex-agent:pins:v1',[...pinnedSessions]);renderSessions();
   }
   function showRunPanel(tab) {
-    state.focusRestore=null;state.inspector=true;state.inspectorTab=tab;state.tab=tab;saveLayout();setRoute(state.selectedId,tab);renderLayout();renderInspector();
+    if(!state.selectedId||!isDetailView(tab))return;
+    saveDraft();
+    state.focusRestore=null;state.inspector=true;state.inspectorTab=tab;state.tab=tab;
+    setNavigationOpen(false,false);saveLayout();setRoute(state.selectedId,tab);renderLayout();renderInspector();
+  }
+  function applyRoutePane(tab, preserveDefault=false) {
+    state.tab=state.selectedId&&isDetailView(tab)?tab:'conversation';
+    if(isDetailView(state.tab)){state.inspectorTab=state.tab;state.inspector=true;}
+    else if(!preserveDefault)state.inspector=false;
+    renderLayout();renderInspector();
+  }
+  function showConversation() {
+    state.inspector=false;state.tab='conversation';
+    setNavigationOpen(false,false);saveLayout();setRoute(state.selectedId,'conversation');renderLayout();renderInspector();
+  }
+  function setNavigationOpen(open, focus=true) {
+    const shell=$('.shell');if(!shell)return;
+    const effective=isMobile()&&open;
+    shell.classList.toggle('navigation-open',effective);
+    const sidebar=shell.querySelector('.sidebar'),main=shell.querySelector('.main'),nav=shell.querySelector('.mobile-navigation');
+    sidebar.inert=isMobile()? !effective : state.navigationCollapsed;
+    main.inert=effective;nav.inert=effective;
+    $('[data-testid="open-navigation"]')?.setAttribute('aria-expanded',String(effective));
+    for(const item of nav.querySelectorAll('[data-tab]')){
+      const tab=item.dataset.tab,active=effective?tab==='sessions':tab===state.tab||(['changes','details'].includes(state.tab)&&tab==='results');
+      item.classList.toggle('active',active);
+      if(active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');
+    }
+    if(focus)(effective?sidebar:$('[data-testid="open-navigation"]'))?.focus({preventScroll:true});
   }
   async function openSessionStatus(id) {
     if(!safeId(id))return;
-    $('.shell')?.classList.remove('navigation-open');
+    setNavigationOpen(false,false);
     const auth=state.authEpoch;
     const pending=id===state.selectedId?syncSession(true,true):selectSession(id);
     const selection=state.selectionEpoch;
@@ -534,19 +562,22 @@ function exAgentApp() {
   function renderLayout() {
     const workspace=$('#workspace'),inspector=$('#inspector');
     if(!workspace)return;
-    const detail=isMobile()&&['activity','results','changes'].includes(state.tab);
-    const open=Boolean(state.selectedId)&&!isMobile()&&state.inspector;
+    const layout=workspaceLayout(window.innerWidth,state.selectedId,state.tab,state.inspector,state.navigationCollapsed);
+    const shell=$('.shell');
     workspace.classList.toggle('home',!state.selectedId);
-    $('.shell')?.classList.toggle('navigation-collapsed',!isMobile()&&state.navigationCollapsed);
-    workspace.classList.toggle('inspector-open',open);
-    workspace.classList.toggle('mobile-detail',detail);
-    inspector.hidden=!(detail||open);
-    const resizer=$('#inspector-resizer');resizer.hidden=!open;resizer.tabIndex=open?0:-1;
-    for(const item of document.querySelectorAll('.mobile-navigation [data-tab]'))item.classList.toggle('active',item.dataset.tab===state.tab||(state.tab==='changes'&&item.dataset.tab==='results'));
-    $('[data-testid="toggle-inspector"]').setAttribute('aria-expanded',String(!inspector.hidden));
+    shell?.classList.toggle('navigation-collapsed',!layout.mobile&&state.navigationCollapsed);
+    workspace.classList.toggle('inspector-open',layout.split);
+    workspace.classList.toggle('mobile-detail',layout.mobileDetail);
+    workspace.classList.toggle('compact-detail',layout.compactDetail);
+    inspector.hidden=!layout.detailVisible;
+    const resizer=$('#inspector-resizer');resizer.hidden=!layout.split;resizer.tabIndex=layout.split?0:-1;
+    for(const item of document.querySelectorAll('.mobile-navigation [data-tab]'))item.disabled=!state.selectedId&&['activity','results'].includes(item.dataset.tab);
+    const toggle=$('[data-testid="toggle-inspector"]');
+    toggle.disabled=!state.selectedId;toggle.setAttribute('aria-expanded',String(layout.detailVisible));
     $('[data-testid="toggle-navigation"]').setAttribute('aria-expanded',String(!state.navigationCollapsed));
     $('[data-testid="focus-conversation"]').setAttribute('aria-pressed',String(Boolean(state.focusRestore)));
-    if(detail)state.inspectorTab=state.tab;
+    if(isDetailView(state.tab))state.inspectorTab=state.tab;
+    setNavigationOpen(layout.mobile&&shell?.classList.contains('navigation-open'),false);
     setInspectorWidth(state.inspectorWidth,false);
   }
   function saveLayout(){writeStorage('localStorage','ex-agent:layout:v1',{navigationCollapsed:state.navigationCollapsed,inspector:state.inspector,inspectorWidth:state.inspectorWidth});}
@@ -576,18 +607,19 @@ function exAgentApp() {
   function focusConversation() {
     saveDraft();
     if(state.focusRestore){Object.assign(state,state.focusRestore);state.focusRestore=null;}
-    else{state.focusRestore={navigationCollapsed:state.navigationCollapsed,inspector:state.inspector};state.navigationCollapsed=true;state.inspector=false;}
-    saveLayout();renderLayout();$('#prompt')?.focus();
+    else{state.focusRestore={navigationCollapsed:state.navigationCollapsed,inspector:state.inspector,tab:state.tab};state.navigationCollapsed=true;state.inspector=false;state.tab='conversation';}
+    saveLayout();setRoute(state.selectedId,state.tab,true);renderLayout();renderInspector();$('#prompt')?.focus();
   }
   function setRoute(id,tab=state.tab,replace=false) {
     const params=new URLSearchParams();if(id)params.set('session',id);if(tab!=='conversation')params.set('view',tab);
-    const hash=params.toString();history[replace?'replaceState':'pushState'](null,'',location.pathname+location.search+(hash?'#'+hash:''));
+    const hash=params.toString(),next=location.pathname+location.search+(hash?'#'+hash:'');
+    if(next!==location.pathname+location.search+location.hash)history[replace?'replaceState':'pushState'](null,'',next);
   }
   async function selectSession(id,navigate=true) {
     if(!safeId(id))return;
     saveDraft();saveReadingPosition();resetReader(id);state.selectionEpoch++;state.selectedId=id;state.view=entry()?.view??null;state.events=[];state.cursor=0;state.eventError=false;state.historyLimited=false;state.loadError=null;state.syncing=false;state.tab='conversation';
     state.createError=null;collapsedGroups.delete(sessionEnvironment(entry()).key);saveCollapsedGroups();
-    closeModal(false);$('.shell')?.classList.remove('navigation-open');
+    closeModal(false);setNavigationOpen(false,false);
     if(navigate)setRoute(id,'conversation');
     if($('#prompt'))$('#prompt').value=currentDraft();
     renderHeader();renderComposer();renderConversation(true);renderInspector();renderLayout();renderSessions();resizeComposer();
@@ -1128,13 +1160,14 @@ function exAgentApp() {
   function positionContextPopover() {
     if(!modal.open||!state.popoverAnchor)return;
     const anchor=$(state.popoverAnchor);if(!anchor)return;
-    const viewportHeight=window.visualViewport?.height??window.innerHeight;
+    const viewport=window.visualViewport,viewportHeight=viewport?.height??window.innerHeight;
+    const top=viewport?.offsetTop??0,left=viewport?.offsetLeft??0,width=viewport?.width??window.innerWidth;
     modal.style.setProperty('--popover-max-height',Math.max(120,viewportHeight-24)+'px');
     const source=anchor.getBoundingClientRect(),box=modal.getBoundingClientRect();
-    const x=Math.max(12,Math.min(window.innerWidth-box.width-12,source.left));
+    const x=Math.max(left+12,Math.min(left+width-box.width-12,source.left));
     const below=source.bottom+8,above=source.top-box.height-8;
-    const preferred=modal.dataset.kind==='environment-menu'?below:above>=12?above:below;
-    const y=Math.max(12,Math.min(viewportHeight-box.height-12,preferred));
+    const preferred=modal.dataset.kind==='environment-menu'?below:above>=top+12?above:below;
+    const y=Math.max(top+12,Math.min(top+viewportHeight-box.height-12,preferred));
     modal.style.setProperty('--popover-x',x+'px');modal.style.setProperty('--popover-y',y+'px');
   }
   function closeModal(restore=true) {
@@ -1187,7 +1220,7 @@ function exAgentApp() {
     }
     const defaults=availableContext(null,base);storeComposerContext(defaults.config);
     state.selectionEpoch++;state.syncEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.historyLimited=false;state.loadError=null;state.syncing=false;state.tab='conversation';
-    closeModal(false);$('.shell')?.classList.remove('navigation-open');setRoute(null,'conversation');
+    closeModal(false);setNavigationOpen(false,false);setRoute(null,'conversation');
     if($('#prompt'))$('#prompt').value=currentDraft();
     if(defaults.fallback)state.createError=t('contextUnavailable');
     renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();resizeComposer();$('#prompt')?.focus();
@@ -1675,6 +1708,11 @@ function exAgentApp() {
   }
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[href]');
+    if(link?.classList.contains('skip-link')&&state.authenticated){
+      event.preventDefault();setNavigationOpen(false,false);
+      if(isDetailView(state.tab)&&$('#workspace')?.matches('.mobile-detail,.compact-detail'))showConversation();
+      $('#conversation')?.focus({preventScroll:true});return;
+    }
     if(link&&nativeCapabilities()?.externalLinks==='preview'){
       let url;try{url=new URL(link.href);}catch{return;}
       if(['http:','https:'].includes(url.protocol)&&url.origin!==location.origin){
@@ -1696,15 +1734,15 @@ function exAgentApp() {
       'task-board':taskBoard,'refresh-task-board':()=>refreshTaskBoard(false),'more-task-board':()=>refreshTaskBoard(true),'open-board-session':()=>openBoardSession(target.dataset.session),
       'filter':()=>{state.filter=target.dataset.filter;renderSessions();},'load-more':()=>reloadSessions(true).catch(e=>notify(failureText(e))),
       'settings':settings,'settings-section':()=>renderSettingsSection(target.dataset.section),'reset-reading':resetReadingPreferences,'show-shortcuts':showShortcuts,'command':commandPalette,'close-modal':()=>closeModal(),
-      'open-navigation':()=>{$('.shell')?.classList.add('navigation-open');$('#session-search')?.focus();},
-      'close-navigation':()=>$('.shell')?.classList.remove('navigation-open'),
+      'open-navigation':()=>setNavigationOpen(true),
+      'close-navigation':()=>setNavigationOpen(false),
       'toggle-navigation':()=>{saveDraft();state.navigationCollapsed=!state.navigationCollapsed;state.focusRestore=null;saveLayout();renderLayout();},
       'focus-conversation':focusConversation,
-      'toggle-inspector':()=>{state.focusRestore=null;if(isMobile()){state.tab=['activity','results','changes'].includes(state.tab)?'conversation':'activity';setRoute(state.selectedId,state.tab);}else state.inspector=!state.inspector;saveLayout();renderLayout();renderInspector();},
+      'toggle-inspector':()=>{if(!state.selectedId)return;state.focusRestore=null;if(!$('#inspector').hidden)showConversation();else showRunPanel(state.inspectorTab||'details');},
       'open-run-activity':()=>showRunPanel('activity'),'run-usage':showRunUsage,
       'activity-filter':()=>{if(['all','tools','model','control'].includes(target.dataset.filter)){state.activityFilter=target.dataset.filter;renderInspector();}},
-      'inspector-tab':()=>{state.inspectorTab=target.dataset.tab;if(isMobile()&&['activity','results','changes'].includes(state.inspectorTab)){state.tab=state.inspectorTab;setRoute(state.selectedId,state.tab);}renderInspector();renderLayout();},
-      'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){$('.shell')?.classList.add('navigation-open');return;}state.tab=tab;if(tab!=='conversation')state.inspectorTab=tab;setRoute(state.selectedId,tab);renderLayout();renderInspector();},
+      'inspector-tab':()=>showRunPanel(target.dataset.tab),
+      'mobile-tab':()=>{const tab=target.dataset.tab;if(tab==='sessions'){setNavigationOpen(true);return;}if(tab==='conversation')showConversation();else showRunPanel(tab);},
       'suggestion':()=>applySuggestion(target.dataset.kind),
       'review':reviewAction,'approve':()=>executeAction('approve'),'deny':()=>executeAction('deny'),
       'stop':()=>confirmControl('cancel'),'resume':()=>confirmControl('resume'),'execute-control':()=>executeAction(state.modalContext?.action),
@@ -1754,20 +1792,32 @@ function exAgentApp() {
     if(modifier&&event.key==='/'&&state.authenticated){event.preventDefault();if(modal.open&&modal.dataset.kind==='shortcuts')closeModal();else showShortcuts();return;}
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='f'&&!event.altKey&&state.authenticated&&state.selectedId&&!modal.open){event.preventDefault();openFind();}
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='g'&&state.find.open&&!modal.open){event.preventDefault();moveFind(event.shiftKey?-1:1);}
-    if(event.key==='Escape'&&!modal.open){if(state.find.open)closeFind();else $('.shell')?.classList.remove('navigation-open');}
+    if(event.key==='Escape'&&!modal.open){if($('.shell')?.classList.contains('navigation-open'))setNavigationOpen(false);else if(state.find.open)closeFind();}
   });
   modal.addEventListener('cancel',event=>{event.preventDefault();closeModal();});
   modal.addEventListener('click',event=>{if(event.target===modal){const box=modal.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closeModal();}});
   function onHistory(){
     const route=parseRoute(location.hash);
     closeModal(false);
-    if(route.session&&route.session!==state.selectedId){selectSession(route.session,false).then(()=>{const latest=parseRoute(location.hash);if(latest.session===state.selectedId){state.tab=latest.view;renderLayout();renderInspector();}});}
+    setNavigationOpen(false,false);
+    if(route.session&&route.session!==state.selectedId){selectSession(route.session,false).then(()=>{const latest=parseRoute(location.hash);if(latest.session===state.selectedId)applyRoutePane(latest.view);});}
     else if(!route.session&&state.selectedId){saveDraft();saveReadingPosition();resetReader(null);state.selectionEpoch++;state.syncEpoch++;state.selectedId=null;state.view=null;state.events=[];state.cursor=0;state.cards=[];state.eventError=false;state.historyLimited=false;state.loadError=null;state.createError=null;state.syncing=false;state.tab=route.view;if($('#prompt'))$('#prompt').value=currentDraft();renderHeader();renderComposer();renderConversation(true);renderSessions();renderLayout();renderInspector();resizeComposer();}
-    else{state.tab=route.view;renderLayout();renderInspector();}
+    else applyRoutePane(route.view);
   }
   window.addEventListener('hashchange',onHistory);window.addEventListener('popstate',onHistory);
-  window.addEventListener('resize',()=>{renderLayout();renderInspector();resizeComposer();positionContextPopover();$('#settings-tabs')?.setAttribute('aria-orientation',isMobile()?'horizontal':'vertical');});
-  window.visualViewport?.addEventListener('resize',positionContextPopover);
+  window.addEventListener('resize',()=>{renderLayout();renderInspector();resizeComposer();adaptVisualViewport();$('#settings-tabs')?.setAttribute('aria-orientation',isMobile()?'horizontal':'vertical');});
+  function adaptVisualViewport(){
+    const active=document.activeElement,editing=active?.matches('textarea,input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=submit]),[contenteditable=true]');
+    const height=isMobile()?keyboardViewport(window.innerHeight,window.visualViewport,editing):null;
+    document.documentElement.classList.toggle('keyboard-viewport',height!==null);
+    if(height!==null)document.documentElement.style.setProperty('--usable-height',height+'px');
+    else document.documentElement.style.removeProperty('--usable-height');
+    positionContextPopover();
+  }
+  window.visualViewport?.addEventListener('resize',adaptVisualViewport);
+  window.visualViewport?.addEventListener('scroll',adaptVisualViewport);
+  document.addEventListener('focusin',adaptVisualViewport);
+  document.addEventListener('focusout',()=>requestAnimationFrame(adaptVisualViewport));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.authenticated)refresh();});
   window.addEventListener('online',()=>{if(state.authenticated)refresh();});
   window.addEventListener('beforeunload',saveDraft);

@@ -618,11 +618,26 @@ export function eventLabel(event) {
   if (event.kind === 'model') return 'model.' + (event.event?.kind ?? 'event');
   return event.kind;
 }
+export const isDetailView = view => ['details','activity','results','changes'].includes(view);
 export function parseRoute(hash) {
   const values = new URLSearchParams(hash.replace(/^#/, ''));
   const session = values.get('session');
   const view = values.get('view');
-  return { session: safeId(session) ? session : null, view: ['conversation', 'activity', 'results', 'changes', 'sessions'].includes(view) ? view : 'conversation' };
+  return { session: safeId(session) ? session : null, view: safeId(session) && isDetailView(view) ? view : 'conversation' };
+}
+export function workspaceLayout(width, selected, tab, inspector, navigationCollapsed) {
+  const mobile=width<=760, explicit=Boolean(selected)&&isDetailView(tab);
+  const narrow=!mobile&&width<=1000&&!navigationCollapsed;
+  const compactDetail=narrow&&explicit;
+  const split=Boolean(selected)&&!mobile&&!narrow&&(explicit||inspector);
+  const mobileDetail=mobile&&explicit;
+  return {mobile,mobileDetail,compactDetail,split,detailVisible:mobileDetail||compactDetail||split};
+}
+/** A zoomed visual viewport is not a keyboard. Adjust only for an editable
+ * control at normal scale and a substantial height reduction. */
+export function keyboardViewport(layoutHeight, viewport, editing) {
+  if(!editing||!viewport||!Number.isFinite(viewport.height)||!Number.isFinite(viewport.scale)||Math.abs(viewport.scale-1)>.02||layoutHeight-viewport.height<120)return null;
+  return viewport.height>0?Math.floor(viewport.height):null;
 }
 export function formatJson(value) {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }

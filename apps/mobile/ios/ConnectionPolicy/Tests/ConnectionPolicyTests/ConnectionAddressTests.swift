@@ -29,6 +29,20 @@ final class ConnectionAddressTests: XCTestCase {
         }
     }
 
+    func testRefreshKeepsOnlyCanonicalWorkspaceDisplayRoutes() throws {
+        let selected = try XCTUnwrap(ConnectionAddress("https://pilot.example:7443"))
+        XCTAssertEqual(selected.reloadURL(URL(string: "https://PILOT.example:7443/index.html#session=session-1&view=details")).absoluteString, "https://pilot.example:7443/#session=session-1&view=details")
+        XCTAssertEqual(selected.reloadURL(URL(string: "https://pilot.example:7443/#session=abc_123")).absoluteString, "https://pilot.example:7443/#session=abc_123")
+        for value in ["https://evil.example/#session=a", "http://pilot.example:7443/#session=a",
+                      "https://pilot.example:7443/api/v1/sessions#session=a", "https://pilot.example:7443/?token=test#session=a",
+                      "https://pilot.example:7443/#session=a&view=approve", "https://pilot.example:7443/#session=..%2fprivate",
+                      "https://pilot.example:7443/#session=a&token=test", "https://pilot.example:7443/#view=changes",
+                      "https://pilot.example:7443/#session=" + String(repeating: "a", count: 129)] {
+            XCTAssertEqual(selected.reloadURL(URL(string: value)), selected.entryURL, value)
+        }
+        XCTAssertEqual(selected.reloadURL(nil), selected.entryURL)
+    }
+
     func testExternalLinksRemainHTTPSWithoutUserinfo() throws {
         XCTAssertTrue(ConnectionAddress.isExternalHTTPS(try XCTUnwrap(URL(string: "https://docs.example/path?q=search#heading"))))
         XCTAssertFalse(ConnectionAddress.isExternalHTTPS(try XCTUnwrap(URL(string: "https://secret@docs.example/path"))))
