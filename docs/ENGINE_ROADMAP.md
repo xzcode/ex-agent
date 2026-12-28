@@ -1,8 +1,8 @@
-# 通用 Agent 执行引擎与独立客户端路线（M11–M44）
+# 通用 Agent 执行引擎与独立客户端路线（M11–M57）
 
 历史基线：M11–M30 工程实现已落地，v1.0.0 对应源码的 OpenAI Responses / `gpt-6-luna` Basic、Coding、Office 独立真实验收全部通过。历史证据见 [M26-M30-ACCEPTANCE.md](M26-M30-ACCEPTANCE.md)，其中记录本机完整工程测试 229 项、真实模型、EX Pilot 跨语言联调和各平台构建结果。M11–M25 验收记录同样作为历史保留。
 
-当前阶段：**M42–M44 输入区配置、环境导航与真实差异记录，1.1.0-rc.3**。RC 交付状态：**已完成并公开发布**。发布源码 `bacd975bf169e89132ce263ba4550d85b84d3c7a`，CI run `50724316023`、attempt 1 的 13 个 job 全部通过；实际发布时间 **2026-12-21 12:09:24（Asia/Kuala_Lumpur）**。71 个公开附件及 tag 指向已核验。范围与结果见 [M42–M44 计划](M42-M44-PLAN.md)及[验收记录](M42-M44-ACCEPTANCE.md)。
+历史阶段：**M42–M44 输入区配置、环境导航与真实差异记录，1.1.0-rc.3**。RC 交付状态：**已完成并公开发布**。发布源码 `bacd975bf169e89132ce263ba4550d85b84d3c7a`，CI run `50724316023`、attempt 1 的 13 个 job 全部通过；实际发布时间 **2026-12-21 12:09:24（Asia/Kuala_Lumpur）**。71 个公开附件及 tag 指向已核验。范围与结果见 [M42–M44 计划](M42-M44-PLAN.md)及[验收记录](M42-M44-ACCEPTANCE.md)。
 
 历史体验基线：**M39–M41 任务使用体验，1.1.0-rc.2**。RC 交付状态：**已完成**。被测源码为 [`e7f1ee105498ba4d98b4d7fc291a057a0fb8b886`](https://github.com/xzcode/ex-agent/commit/e7f1ee105498ba4d98b4d7fc291a057a0fb8b886)，对应 [CI run 50704714674](https://github.com/xzcode/ex-agent/actions/runs/50704714674)；同提交 verify 已通过 235 项 Rust 测试、32 项前端测试、11 条真实服务浏览器流程及 12 张原始 PNG 核验。原生应用、控制器和公开附件的实际结果见 [M39–M41 验收](M39-M41-ACCEPTANCE.md)。发行结果：已公开发布的开发候选版，[发行与下载](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.2)。
 
@@ -133,3 +133,8 @@ checkpoint 前 30 秒、durable commit 后同 owner／epoch 真 renew 1 秒、�
 真实预验收定位了 100 像素跟随阈值将距底部 65 像素的回看误判为跟随的问题。修复后同源码浏览器流程中的恢复误差约 0.14 像素，原 3 像素门槛未放宽；旧分页测试的异步按钮定位竞态改为一次 DOM 读取，后续业务断言保留。全部平台证据取自当前源码，详见[M45–M47 计划](M45-M47-PLAN.md)、[验收](M45-M47-ACCEPTANCE.md)和[原图清单](screenshots/m45/manifest.json)。
 
 阅读锚点仅本次页面内存；12000 为事件窗口而非消息数量，查找不扩展到未加载历史。工具原文是实际记录值，结构化值格式化显示。手机新控件在窄／短浏览器视口验证，不能等同原生软键盘或物理设备验收。mock／协议 fixture 不替代 pending 的真实模型验收；开发签名 Android、未签名 iOS 归档与未公证 macOS 继续保留既有分发边界。
+
+
+## M48–M57：日常工作台深化与候选版汇总
+
+M48–M50 随 [rc.5](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.5) 发布。M51–M56 实现执行活动、差异审查、并行任务中心、推理档位与上下文、只读能力清单和跨端导航，M56 分支完整工程及原生 CI 已通过。M57 收尾并汇总为 rc.6，当前发布状态以实际同源码完整矩阵和 Release 为准；不将分支 CI 当作最终发行证据。MCP 编辑/实际连接、动态授权、实时第三方模型及生产签名仍有独立边界。见 [M57 计划](M57-PLAN.md)。

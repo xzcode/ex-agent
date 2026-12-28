@@ -237,3 +237,13 @@ nonce、cookie 和模型凭据不进入 URL 或 JavaScript bridge。
 stdin EOF 与 Ctrl-C 都请求停止接收新请求，再通过原 Engine 的取消/清理流程等待最多 30 秒。
 未知副作用或清理超时返回非零退出，父进程不能把进程消失、断线或发送取消本身当成任务成功。
 桌面窗口退出会关闭其拥有的本地服务；连接独立远程宿主的 Web/移动客户端退出不主动取消宿主任务。
+
+## M54–M55：推理档位与只读能力清单
+
+\`[connections.<id>]\` 可为 OpenAI Responses 指定 \`reasoning_effort = "high"\` 等该模型实际接受的档位。宿主可为同一模型配置多个允许连接。无配置不发送 reasoning 字段；其他 provider 不接受此设置。会话创建仍绑定连接 ID。
+
+\`GET /v1/catalog\` 新增可选 \`connections[].reasoning_effort\` 与 \`capability_config\`；后者提供已允许角色的工具选择、配置 Skill ID 和 MCP ID/transport/service_enabled。不会返回端点、命令、凭据或技能原文。
+
+\`GET /v1/sessions/{id}/capabilities\`（浏览器同源 \`/api/v1/...\`）返回 session_id、status、profile、worker、tools、loaded_skills、loaded_source_count。Rust Client 对应 \`session_capabilities(id)\`。status 是 loaded、unloaded 或 configuration_mismatch；GET 只检查已加载 Application，不主动装配会话、启动进程、连接服务或恢复执行。工具 effect、parallel_safe 和 selected 是宿主元数据，不代表具体调用已授权。SDK 当前没有启用 MCP 执行，连接及配置仍由宿主管理；原有审批 API 不变。旧服务无此字段或接口时客户端明确显示未提供。
+
+ContextPrepared event v2 可选 planning_window_tokens 与 reserved_output_tokens 表示实际规划配置；旧事件仍可读。此估算不等于供应商精确分词计数或实际最大窗口。

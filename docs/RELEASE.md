@@ -2,9 +2,7 @@
 
 ## 当前版本与历史证据
 
-当前开发版本为 **1.1.0-rc.2**，在已发布 M31–M38 独立客户端基础上推进 M39–M41 的任务入口、导航与本轮结果体验。当前发布说明使用 [RELEASE-NOTES.md](RELEASE-NOTES.md)，验收入口使用 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json)。当前记录为 `pending`、检查项为空，只允许按候选版规则构建；它不是新的稳定版，也没有新的真实模型通过声明。
-
-截至 2026-12-20（Asia/Shanghai），M31–M38 保持进行中：完整同提交工程门禁、真实界面与原生安装验收、全平台产物收集和候选版发布尚未全部通过。下列产物与门禁描述为本轮交付要求，不是已发布证明；以最终提交的 CI、产物清单和 Release 为准。
+当前开发版本为 **1.1.0-rc.6**（M51–M57）。上一公开候选版为 [v1.1.0-rc.5](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.5)。本版范围见 [RELEASE-NOTES.md](RELEASE-NOTES.md) 与 [M57-PLAN.md](M57-PLAN.md)，真实模型验收入口为 [LIVE-ACCEPTANCE.json](LIVE-ACCEPTANCE.json)，当前仍为 pending。只有当前源码的完整矩阵及发行器确认附件后，才能称 rc.6 已公开发布。历史 CI 不替代本次验收。
 
 历史 [M30 发布说明](M30-RELEASE-NOTES.md)及 [M30 真实模型报告](M30-LIVE-ACCEPTANCE.json)原样保留，记录 v1.0.0 的发布及其被测源码。历史报告的 `passed` 不参与当前版本的验收判定。候选包同时携带当前说明、英文与中文 README、[CLI 离线验证说明](CLI-UX-VERIFICATION.md)和原 M30 历史文件，便于核对每份证据的范围。
 
@@ -35,7 +33,7 @@
 
 ## 安装和运行
 
-控制器版本发布后，从 GitHub Release 下载与 CPU/系统一致的压缩包，并校验同名 `.sha256`。以下为控制器安装方式；独立桌面与手机包按上述目标单独提供，`1.1.0-rc.2` 的下载状态仍须核对实际 Release。控制器压缩包包含三个程序：
+控制器版本发布后，从 GitHub Release 下载与 CPU/系统一致的压缩包，并校验同名 `.sha256`。以下为控制器安装方式；独立桌面与手机包按上述目标单独提供，`1.1.0-rc.6` 的下载状态仍须核对实际 Release。控制器压缩包包含三个程序：
 
 - `ex-agent`：独立 CLI，`--help`、`--version`、`/status` 提供配置和状态信息。
 - `ex-agent-service`：结构化 HTTP API v1，通过私有宿主配置启动。

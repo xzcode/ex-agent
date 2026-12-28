@@ -4,7 +4,7 @@
 
 An independent Agent application for desktop, Web, Android and iOS, powered by a self-owned Rust execution engine.
 
-**[1.1.0-rc.4 — M45–M47 published](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4).** Read long conversations without losing your place, find text in the current conversation, inspect and copy recorded tool text, reuse prompts in the draft, and reach available actions from the composer or command menu. Release source: `2705257443b36020df41c4625f28ab5ceaeb837d`; [CI run 51565562404](https://github.com/xzcode/ex-agent/actions/runs/51565562404), successful execution evidence from attempts 1 / 2 / 3 / 5; published **2026-12-24 20:06:14 (Asia/Kuala_Lumpur)**. All 13 required gates passed and all 71 public assets were verified. See the [downloads](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4), [M45–M47 plan](docs/M45-M47-PLAN.md) and [acceptance record](docs/M45-M47-ACCEPTANCE.md).
+**Current release candidate: 1.1.0-rc.6 (M51–M57).** Task activity, file-diff review, multi-workspace task center, configured Responses effort, context usage, read-only tools/extensions and adaptive navigation. The latest confirmed published candidate before this delivery is [v1.1.0-rc.5](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.5). See [current release notes](docs/RELEASE-NOTES.md), [M57 delivery scope](docs/M57-PLAN.md) and [Releases](https://github.com/xzcode/ex-agent/releases). Current publication requires exact-source CI and asset verification.
 
 Desktop applications bundle EX Agent's local service and interface; Web and mobile clients share conversations when connected to the same configured service. No EX Pilot installation is required. See the [client guide](docs/CLIENTS.md), [native build guide](docs/clients-native.md) and [release notes](docs/RELEASE-NOTES.md).
 
@@ -25,7 +25,7 @@ The workbench provides task transcripts, tool activity, exact-action approval, s
 
 A fresh desktop installation starts an explicitly labeled offline model. Send `/chain` to execute the real local tool feedback loop and obtain 600. Actual model connections are configured by the host, with credentials outside the project. The UI selects permitted connections; it does not store model API keys or invent an available model.
 
-**The complete matrix passed on the release source.** The [verify job](https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371205844) passed 235 Rust tests, 59 frontend tests and all 16 real-service browser flows. Four desktop applications, Android, iOS and five controller targets completed their own task and package checks. All five controllers returned the strict literal `/chain` result: 600, three model responses and two successful tools; each runtime recovery suite passed all 14 cases. The publisher verified the tag, exact asset set and remote bytes for 71 public assets. The [acceptance record](docs/M45-M47-ACCEPTANCE.md) keeps this source's jobs, artifacts and hashes separate from prechecks and historical releases.
+**Historical rc.4 validation (not evidence for rc.6).** The [verify job](https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371205844) passed 235 Rust tests, 59 frontend tests and all 16 real-service browser flows. Four desktop applications, Android, iOS and five controller targets completed their own task and package checks. All five controllers returned the strict literal `/chain` result: 600, three model responses and two successful tools; each runtime recovery suite passed all 14 cases. The publisher verified the tag, exact asset set and remote bytes for 71 public assets. The [acceptance record](docs/M45-M47-ACCEPTANCE.md) keeps this source's jobs, artifacts and hashes separate from prechecks and historical releases.
 
 Apple jobs were cancelled before a runner was assigned in the attempts listed in the acceptance record. Only unfinished jobs and their dependent publication step were retried on the same source; later retries were submitted individually. Previously passed evidence was retained with its actual execution job ID and attempt.
 
@@ -33,7 +33,7 @@ All four desktop applications saved and independently verified 179-byte Markdown
 
 The [current live-provider acceptance](docs/LIVE-ACCEPTANCE.json) is **pending**. These browser/native tasks use the real engine and tools with built-in mock or local protocol-fixture model responses. Android distribution uses a debug signing certificate; iOS provides a Simulator app and an unsigned device archive, without a signed IPA or TestFlight distribution; macOS packages are not notarized. Physical-device validation, production signing and public-store publication remain separate. See [release gates and platform limits](docs/RELEASE.md).
 
-## Read, find and reuse work
+## Read, find and reuse work (rc.4 foundation)
 
 M45–M47 improves daily use of the shared workbench, following the official desktop command references listed in the [plan](docs/M45-M47-PLAN.md).
 
@@ -55,7 +55,7 @@ Task context remains beside the draft: environment above the input, Profile and 
 
 Reading anchors exist only in this page's memory. Home drafts and configuration use tab session storage; pins, group collapse, layout and recent configuration belong to this browser origin. They are not cross-device preferences, and desktop instances use a changing local address. If a submission acknowledgement is lost, the interface checks the original receipt without sending again. See the [client guide](docs/CLIENTS.md) for history, state and recovery.
 
-## Interface previews
+## Historical interface previews (rc.4)
 
 The gallery contains **18 original captures** from release source `2705257443b36020df41c4625f28ab5ceaeb837d` / run `51565562404`: 12 Web views and six native applications. All were visually reviewed and archived byte for byte, retaining their dimensions and OS framing. The real service and tools use deterministic model fixtures; `live_provider=not_run`. The [capture manifest](docs/screenshots/m45/manifest.json) and [Web report](docs/screenshots/m45/web-report.json) record source identities and hashes; artifact details are in [M45–M47 acceptance](docs/M45-M47-ACCEPTANCE.md).
 

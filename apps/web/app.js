@@ -949,7 +949,7 @@ function exAgentApp() {
     return `<section class="run-overview" data-testid="current-run-summary" data-run-id="${projection.runId??''}">
       <div class="run-overview-heading"><strong>${label('currentTask')}</strong>${icon(stageIcon)}</div>
       ${typeof prompt==='string'&&prompt?`<p class="small readable">${h(prompt.slice(0,600))}${prompt.length>600?'…':''}</p>`:`<p class="small muted">${label(phase==='idle'?'noTaskYet':'taskSummaryPending')}</p>`}
-      <div class="run-stage" data-testid="current-run-stage">${icon(stageIcon)}<strong>${h(t('phase_'+phase))}</strong></div>
+      <div class="run-stage" data-phase="${h(phase)}" data-testid="current-run-stage">${icon(stageIcon)}<strong>${h(t('phase_'+phase))}</strong></div>
       ${reason&&['failed','cancelled','unknown','approval'].includes(phase)?`<p class="small readable">${label('outcomeReason')}: ${h(reason)}</p>`:''}
       ${phase==='unknown'?`<p class="small muted">${label(currentSubmission()?'uncertainBody':'unknownOutcomeHelp')}</p>`:''}
       ${phase==='synchronizing'?`<p class="small muted">${label('runSynchronizingHelp')}</p>`:''}
@@ -963,7 +963,7 @@ function exAgentApp() {
     const row=(name,value,testId='')=>'<div class="info-row"><span>'+label(name)+'</span><span'+(testId?' data-testid="'+testId+'"':'')+'>'+h(number(value))+'</span></div>';
     const ratio=plan?.ratio;
     const percentage=Number.isFinite(ratio)?Math.round(ratio*1000)/10:null;
-    const bar=percentage!==null?'<div class="usage-meter" role="meter" aria-label="'+label('planningOccupancy')+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.min(100,Math.max(0,percentage))+'"><span style="width:'+Math.min(100,Math.max(0,percentage))+'%"></span></div><div class="usage-percent" data-testid="planning-percent">'+h(percentage.toFixed(1))+'%</div>':'';
+    const bar=percentage!==null?'<meter class="usage-meter" data-testid="planning-meter" min="0" max="100" value="'+Math.min(100,Math.max(0,ratio*100))+'" aria-label="'+label('planningOccupancy')+'"></meter><div class="usage-percent" data-testid="planning-percent">'+h(percentage.toFixed(1))+'%</div>':'';
     return '<div class="usage-section" data-testid="run-usage-summary" data-run-id="'+h(projection.runId??'')+'"><h3>'+label('planningContext')+'</h3>'+
       (plan?row('estimatedInput',plan.tokens,'estimated-input')+row('planningWindow',plan.window,'planning-window')+row('reservedOutput',plan.reserve)+row('planningInputBudget',plan.inputBudget)+bar+row('compactedTurns',plan.compactedTurns)+(plan.method?'<p class="small muted usage-method">'+h(plan.method)+'</p>':''):'<p class="small muted">'+label('usageNoEstimate')+'</p>')+
       '<p class="small muted">'+label('planningScope')+'</p><h3>'+label('latestAttemptUsage')+(usage.attempt!==null?' · #'+h(usage.attempt):'')+'</h3>'+

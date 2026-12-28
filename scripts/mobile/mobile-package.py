@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 APP = "com.exzone.agent.mobile"
-VERSION = "1.1.0-rc.5"
+VERSION = "1.1.0-rc.6"
 
 
 def run(*arguments: str) -> str:
@@ -95,6 +95,10 @@ def main() -> None:
         root_version = tomllib.load(stream)["workspace"]["package"]["version"]
     if VERSION != root_version:
         raise ValueError("Native package version differs from the root workspace version")
+    rc = re.fullmatch(r"(\d+\.\d+\.\d+)-rc\.(\d+)", VERSION)
+    if not rc:
+        raise ValueError("Mobile development distribution requires a release candidate version")
+    system_version, build_number = rc.groups()
     smoke = json.loads(args.smoke_result.read_text())
     if smoke.get("sourceRevision") != args.revision or smoke.get("installed") is not True:
         raise ValueError("Native installation smoke does not identify this source")
@@ -144,6 +148,7 @@ def main() -> None:
         android = "{http://schemas.android.com/apk/res/android}"
         assert manifest.get("package") == APP
         assert manifest.get(android + "versionName") == VERSION
+        assert manifest.get(android + "versionCode") == build_number
         assert manifest.find("uses-sdk").get(android + "minSdkVersion") == "26"
         assert manifest.find("uses-sdk").get(android + "targetSdkVersion") == "36"
         assert manifest.find("application").get(android + "debuggable") == "true"
@@ -180,7 +185,9 @@ def main() -> None:
             with (path / "Info.plist").open("rb") as stream:
                 data = plistlib.load(stream)
             assert data["CFBundleIdentifier"] == APP
-            assert data["CFBundleShortVersionString"] == "1.1.0"
+            assert data["CFBundleShortVersionString"] == system_version
+            assert data["CFBundleVersion"] == build_number
+            assert data["EXReleaseVersion"] == VERSION
             assert data["EXBuildRevision"] == args.revision
             assert tuple(int(part) for part in data["MinimumOSVersion"].split(".")) >= (16, 4)
             assert data["DTPlatformName"] == ("iphonesimulator" if kind == "simulator" else "iphoneos")

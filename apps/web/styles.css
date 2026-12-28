@@ -890,8 +890,11 @@ button,input,textarea,select,summary{touch-action:manipulation}
 .usage-section .info-row{gap:10px}
 .usage-section .info-row>span:last-child{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0;max-width:50%}
 .usage-section p{font-size:11px;line-height:1.65}
-.usage-meter{height:7px;background:var(--hover);border-radius:6px;overflow:hidden;margin:9px 0 2px}
-.usage-meter>span{display:block;height:100%;background:var(--accent);border-radius:6px}
+/* Native meter avoids an inline style attribute blocked by the strict CSP. */
+.usage-meter{display:block;appearance:none;width:100%;height:8px;margin:9px 0 2px;background:var(--hover);border:0;border-radius:6px;overflow:hidden}
+.usage-meter::-webkit-meter-bar{background:var(--hover);border:0;border-radius:6px}
+.usage-meter::-webkit-meter-optimum-value,.usage-meter::-webkit-meter-suboptimum-value,.usage-meter::-webkit-meter-even-less-good-value{background:var(--accent);border-radius:6px}
+.usage-meter::-moz-meter-bar{background:var(--accent);border-radius:6px}
 .usage-percent{text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .usage-method{font-family:monospace;overflow-wrap:anywhere}
 @media(max-width:760px){.composer-scope .effort-control{max-width:90px;padding:5px}.composer-scope .usage-control{padding:5px;min-height:32px}.composer-scope .execution-location{min-width:13px}.composer-scope .execution-location>span{display:none}.composer-scope #environment-control{max-width:48%}.run-usage-modal .modal-body{padding:8px 14px 12px}.usage-section{padding:10px}.usage-section .info-row{font-size:12px}}
@@ -934,3 +937,15 @@ button,input,textarea,select,summary{touch-action:manipulation}
   .keyboard-viewport .composer textarea{min-height:48px;max-height:calc(var(--usable-height,100dvh) * .27)}
   .keyboard-viewport .composer-footer,.keyboard-viewport .demo-note{display:none}
 }
+
+/* M57: shared control states, task summaries and focus across the client suite. */
+.activity-filter[aria-pressed=true],.capability-tabs button[aria-pressed=true],.mobile-navigation button.active{background:var(--accent-soft);color:var(--accent);border-color:var(--border)}
+.task-board-row[aria-current=page]{background:var(--accent-soft);border-color:var(--accent)}
+.activity-filter:focus-visible,.capability-tabs button:focus-visible,.task-board-row:focus-visible,.task-board-trigger:focus-visible,.diff-filters select:focus-visible,.usage-control:focus-visible,.effort-control:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.run-stage[data-phase=completed],.run-stage[data-phase=completed] svg{color:var(--good)}
+.run-stage[data-phase=approval],.run-stage[data-phase=approval] svg,.run-stage[data-phase=unknown],.run-stage[data-phase=unknown] svg{color:var(--warning)}
+.run-stage[data-phase=failed],.run-stage[data-phase=failed] svg{color:var(--danger)}
+.run-stage[data-phase=model],.run-stage[data-phase=model] svg,.run-stage[data-phase=tool],.run-stage[data-phase=tool] svg{color:var(--accent)}
+.task-board-summary>div,.activity-metric,.capability-row,.usage-section{border-radius:9px}
+@media(max-width:760px){.task-board-row-main small,.activity-range,.diff-filter-range,.usage-section p{font-size:12px}.capability-row small{font-size:12px}.activity-filter,.capability-tabs button{min-height:42px}}
+@media(forced-colors:active){.activity-filter[aria-pressed=true],.capability-tabs button[aria-pressed=true],.task-board-row[aria-current=page]{outline:2px solid Highlight;outline-offset:-2px}.usage-meter{appearance:auto}}

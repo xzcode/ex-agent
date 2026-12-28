@@ -1569,6 +1569,15 @@ async function main() {
         assert.equal(await summary.getByTestId('run-total-tokens').innerText(),'168');
         assert.equal(await summary.getByTestId('planning-window').innerText(),'4,000,000');
         assert.ok((await summary.getByTestId('planning-percent').innerText()).endsWith('%'));
+        const meter=summary.getByTestId('planning-meter');
+        assert.equal(await meter.count(),1);
+        assert.equal(await meter.evaluate(node=>node.tagName),'METER');
+        const measured=await meter.evaluate(node=>({value:node.value,max:node.max,style:node.getAttribute('style'),width:node.getBoundingClientRect().width}));
+        assert.equal(measured.max,100);
+        assert.ok(Math.abs(measured.value-100*plan.estimate.tokens/(plan.planning_window_tokens-plan.reserved_output_tokens))<1e-8);
+        assert.equal(measured.style,null,'Planning meter must work without an inline style or relaxed CSP');
+        assert.ok(measured.width>0);
+
         await assertLayout(desktop);
         await screenshot(desktop,'ex-agent-desktop-model-context-usage-en-light.png','en','light');
         await closeModal(desktop);

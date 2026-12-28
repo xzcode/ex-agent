@@ -4,7 +4,7 @@
 
 具有独立桌面、Web、Android 和 iOS 客户端的 Agent 应用，底层使用自主实现的 Rust 执行引擎。
 
-**[1.1.0-rc.4：M45–M47 已公开发布](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4)。** 本版改进长对话阅读位置、当前对话查找、工具原文查看与复制、历史提示复用，以及输入区和命令菜单的快捷操作。发布源码：`2705257443b36020df41c4625f28ab5ceaeb837d`；[CI run 51565562404](https://github.com/xzcode/ex-agent/actions/runs/51565562404)，成功实测证据分别来自 attempt 1 / 2 / 3 / 5；实际发布时间：**2026-12-24 20:06:14（Asia/Kuala_Lumpur）**。13 项必需门禁全部通过，71 个公开附件已核验。参见[下载入口](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.4)、[M45–M47 计划](docs/M45-M47-PLAN.md)及[验收记录](docs/M45-M47-ACCEPTANCE.md)。
+**当前开发候选版：1.1.0-rc.6（M51–M57）。** 本轮新增执行活动、差异审查、跨工作区任务中心、配置的 Responses 推理档位与上下文用量、只读工具与扩展中心及自适应导航。此前已确认发布的是 [v1.1.0-rc.5](https://github.com/xzcode/ex-agent/releases/tag/v1.1.0-rc.5)。参见[本版说明](docs/RELEASE-NOTES.md)、[M57 交付范围](docs/M57-PLAN.md)及[发行页面](https://github.com/xzcode/ex-agent/releases)。本次发布须通过确切源码与附件校验。
 
 桌面应用捆绑 EX Agent 的本机独立服务和界面；Web 与手机连接同一已配置服务时共享会话，无需安装 EX Pilot。参见[客户端指南](docs/CLIENTS.md)、[原生构建指南](docs/clients-native.md)及[发布说明](docs/RELEASE-NOTES.md)。
 
@@ -25,7 +25,7 @@
 
 桌面首次启动使用明确标注的离线模型，发送 `/chain` 可实际运行工具反馈链并得到 600。真实模型由宿主配置，凭据放在项目之外；界面选择服务允许的连接，不在浏览器保存模型 API Key。
 
-**发布源码的完整矩阵已通过。** [verify job](https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371205844) 通过 235 项 Rust、59 项前端测试和全部 16 条真实服务浏览器流程。四桌面、Android、iOS 和五控制器分别完成实际任务及包身份检查。五控制器均由严格字面 `/chain` 得到 600、三次模型响应和两次成功工具，每个平台的恢复 suite 均为 14／14。publisher 已核对标签指向、71 个公开附件的确切集合及远端字节。[本批验收](docs/M45-M47-ACCEPTANCE.md) 分别记录本次源码、预验收和历史版本的 job、artifact 与摘要。
+**历史 rc.4 验收（不替代 rc.6）。** [verify job](https://github.com/xzcode/ex-agent/actions/runs/51565562404/job/159371205844) 通过 235 项 Rust、59 项前端测试和全部 16 条真实服务浏览器流程。四桌面、Android、iOS 和五控制器分别完成实际任务及包身份检查。五控制器均由严格字面 `/chain` 得到 600、三次模型响应和两次成功工具，每个平台的恢复 suite 均为 14／14。publisher 已核对标签指向、71 个公开附件的确切集合及远端字节。[本批验收](docs/M45-M47-ACCEPTANCE.md) 分别记录本次源码、预验收和历史版本的 job、artifact 与摘要。
 
 苹果平台的多次排队取消均按实际 attempt 保留在验收记录中，没有执行时不计为测试失败或通过。之后仅重试未完成任务及依赖的发布步骤，并改为逐项补跑，源码没有变化；已通过证据保留真正执行时的 job ID 和 attempt。
 
@@ -33,7 +33,7 @@
 
 [当前真实模型验收](docs/LIVE-ACCEPTANCE.json)仍为 **pending**。确定性浏览器／原生任务实际运行引擎和工具，模型响应来自内置 mock 或本机协议 fixture。Android 交付使用 debug 签名 APK；iOS 提供 Simulator 应用和未签名设备归档，不提供已签名 IPA 或 TestFlight；macOS 包尚未公证。物理设备验证、生产签名与商店发行分别记录。详见[发布门禁与平台范围](docs/RELEASE.md)。
 
-## 阅读、查找和复用任务内容
+## 阅读、查找和复用任务内容（rc.4 基础能力）
 
 M45–M47 参考[计划中列出的官方桌面操作说明](docs/M45-M47-PLAN.md)，改进共用工作台的日常操作。
 
@@ -55,7 +55,7 @@ M45–M47 参考[计划中列出的官方桌面操作说明](docs/M45-M47-PLAN.m
 
 阅读锚点只保存在本次页面内存中。首页草稿及配置使用标签页 session storage；置顶、分组折叠、布局和最近配置属于当前浏览器来源，不跨设备同步。桌面实例使用动态本机地址，来源内偏好可能在重启后重置。若提交确认丢失，界面查询原请求回执，不重复发送。历史范围、状态与恢复详见[客户端指南](docs/CLIENTS.md)。
 
-## 实际界面
+## 历史实际界面（rc.4）
 
 本次画廊包含发布源码 `2705257443b36020df41c4625f28ab5ceaeb837d`／run `51565562404` 的 **18 张原图：12 张 Web 界面和 6 张原生应用**。全部已逐张目视检查并按原字节归档，保留原始尺寸与系统界面。真实服务和工具使用确定性模型 fixture，`live_provider=not_run`。[截图清单](docs/screenshots/m45/manifest.json)与 [Web 报告](docs/screenshots/m45/web-report.json)记录来源和摘要，artifact 身份见 [M45–M47 验收](docs/M45-M47-ACCEPTANCE.md)。
 
